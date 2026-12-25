@@ -7691,19 +7691,29 @@ function wayBeyond20NativeSpellIdentity(row) {
     };
 }
 
-function wayBeyond20NativeSpellPaneMatches(identity) {
+function wayBeyond20NativeSpellPaneMatches(identity, allowMissileSlot = false) {
     const pane = document.querySelector(".ct-spell-pane");
     if (!pane) return false;
-    const name = pane.querySelector(".ct-sidebar__heading .ct-spell-name,.ct-sidebar__heading .ddbc-spell-name,.ct-sidebar__heading span[class*='styles_spellName']");
-    const header = pane.querySelector(".ct-sidebar__header");
+    // DDB can place the header beside the spell body, inside the same sidebar.
+    const sidebar = pane.closest("[aria-label='Information Sidebar'],.ct-sidebar,.ddbc-sidebar") || pane;
+    const name = sidebar.querySelector(".ct-sidebar__heading .ct-spell-name,.ct-sidebar__heading .ddbc-spell-name,.ct-sidebar__heading span[class*='styles_spellName']");
+    const header = sidebar.querySelector(".ct-sidebar__header");
     const source = header && header.querySelector(".ct-sidebar__header-parent, :scope > div:not(.ct-sidebar__header-primary)");
+    const sourceKey = value => value.replace(/\s+/g, "").toLowerCase();
+    const spellName = name && (typeof wb20SpellDisplayName === "function" ? wb20SpellDisplayName(sidebar) : name.textContent.trim());
+    if (!spellName || spellName !== identity.name ||
+        (identity.source && (!source || sourceKey(source.textContent) !== sourceKey(identity.source)))) return false;
     const level = pane.querySelector(".ct-spell-caster__casting-level-current");
-    return !!name && (typeof wb20SpellDisplayName === 'function' ? wb20SpellDisplayName(pane) : name.textContent.trim()) === identity.name &&
-        (!identity.source || !!source && source.textContent.trim() === identity.source) &&
-        (identity.level === 0
-            ? Array.from(pane.querySelectorAll(".ct-spell-detail__level-school-item"))
-                .some(item => /^cantrip$/i.test(item.textContent.trim()))
-            : !!level && parseInt(level.textContent) === identity.level);
+    if (identity.level === 0) return Array.from(pane.querySelectorAll(".ct-spell-detail__level-school-item"))
+        .some(item => /^cantrip$/i.test(item.textContent.trim()));
+    if (level && parseInt(level.textContent) === identity.level) return true;
+    // Missile allocation owns slot selection and payment. A base-level details
+    // pane is sufficient for a verified slot cast of this spell.
+    const control = pane.querySelector(".ct-spell-caster__casting-action > button,.ddbc-spell-caster__casting-action > button");
+    return allowMissileSlot && !!identity.source && identity.level >= 1 && identity.level <= 9 &&
+        /^cast$/i.test(control?.textContent.trim() || "") &&
+        typeof wb20SpellRuleIdentity === "function" &&
+        wb20SpellRuleIdentity(spellName, pane.querySelector(".ct-spell-detail__description, div[class*='styles_description']")?.textContent) === "Magic Missile";
 }
 
 function wayBeyond20CommitNativeSpellCast(owner, identity, action) {
@@ -7751,9 +7761,10 @@ async function wayBeyond20RunNativeSpellCast(row, action) {
             identity.label.click();
         }
         for (let attempt = 0; attempt < 20 && character === owner; attempt++) {
-            if (wayBeyond20NativeSpellPaneMatches(identity)) {
+            if (wayBeyond20NativeSpellPaneMatches(identity, /cast$/i.test(action))) {
                 await execute("ct-spell-pane", {
-                    nativeCast: wayBeyond20CommitNativeSpellCast(owner, identity, action)
+                    nativeCast: wayBeyond20CommitNativeSpellCast(owner, identity, action),
+                    selectedSpellSlot: /cast$/i.test(action) ? identity.level : null
                 });
                 return;
             }
@@ -10068,7 +10079,7 @@ function wayBeyond20SpellIconCastCommit(level, castas, name) {
     })();
 }
 
-async function rollSpell(force_display = false, force_to_hit_only = false, force_damages_only = false, nativeCast = null, force_roll_mode = null, attack_context = null) {
+async function rollSpell(force_display = false, force_to_hit_only = false, force_damages_only = false, nativeCast = null, force_roll_mode = null, attack_context = null, selectedSpellSlot = null) {
     const properties = propertyListToDict($(".ct-spell-pane .ct-spell-detail [role=list] > div"));
     //console.log("Properties are : " + String(properties));
     const spell_source = typeof wb20SpellSource === 'function' ? wb20SpellSource(document.querySelector('.ct-spell-pane')) :
@@ -10114,7 +10125,7 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
     }
 
     const waybeyond20_missiles = typeof wb20MissilePrepare === 'function' ? await wb20MissilePrepare({
-        name:spell_name,source:spell_source,level:wayBeyond20SpellCastLevel(level,castas),nativeCast,
+        name:spell_name,source:spell_source,level:selectedSpellSlot || wayBeyond20SpellCastLevel(level,castas),nativeCast,
         description,display:force_display || key_modifiers.display_attack,damageOnly:force_damages_only
     }) : undefined;
     if (waybeyond20_missiles === null) return false;
@@ -10522,7 +10533,7 @@ function handleCustomText(paneClass) {
     return customRolls;
 }
 
-async function execute(paneClass, {force_to_hit_only = false, force_damages_only = false, force_versatile = false, spell_group=null, nativeCast=null, force_roll_mode=null, attack_context=null}={}) {
+async function execute(paneClass, {force_to_hit_only = false, force_damages_only = false, force_versatile = false, spell_group=null, nativeCast=null, force_roll_mode=null, attack_context=null, selectedSpellSlot=null}={}) {
     console.log("WayBeyond20: Executing panel : " + paneClass, force_to_hit_only, force_damages_only, force_versatile);
     const rollCustomText = async (customTextList) => {
         for (const customText of customTextList) {
@@ -10554,7 +10565,7 @@ async function execute(paneClass, {force_to_hit_only = false, force_damages_only
             else if (["b20-action-pane", "ct-custom-action-pane", "b20-custom-action-pane"].includes(paneClass))
                 result = await rollAction(paneClass, force_to_hit_only, force_damages_only, force_roll_mode, ...(attack_context ? [attack_context] : []));
             else if (paneClass == "ct-spell-pane")
-                result = await rollSpell(false, force_to_hit_only, force_damages_only, nativeCast, force_roll_mode, ...(attack_context ? [attack_context] : []));
+                result = await rollSpell(false, force_to_hit_only, force_damages_only, nativeCast, force_roll_mode, ...(selectedSpellSlot ? [attack_context, selectedSpellSlot] : attack_context ? [attack_context] : []));
             else
                 await displayPanel(paneClass);
         } finally {

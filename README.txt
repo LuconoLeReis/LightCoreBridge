@@ -1,7 +1,6 @@
-LIGHTCORE BRIDGE 1.73.143
-Browser build: 2.20.275
+LIGHTCORE BRIDGE 1.73.144
+Browser build: 2.20.276
 PLAYER TEST BUILD: live acceptance is pending.
-Direct test download: https://github.com/LuconoLeReis/LightCoreBridge/releases/download/v1.73.143/LightCore-Bridge.zip
 
 START HERE: INSTALL OR UPDATE
 https://lightcore-guide.nursing-research.workers.dev

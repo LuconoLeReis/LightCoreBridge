@@ -1,3 +1,7 @@
+# LightCore Bridge 1.73.144 / 2.20.276
+
+Fixes the Magic Missile cast handoff when the Spells list and the sidebar format the source differently, or when the sidebar opens at the base level after an upcast was selected. The allocation dialog starts at the selected level and pays that slot once after a successful cast.
+
 # LightCore Bridge 1.73.143 / 2.20.275
 
 Player test build. Corrects the next-round refresh after New Turn is pressed during your tracked turn, including when no repeated tracker report arrives. Roll20, Foundry and TaleSpire use the same fix. This replaces withdrawn test build 142.

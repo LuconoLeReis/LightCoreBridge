@@ -48,6 +48,29 @@ module.exports=async(page,root,src,fn)=>{
  for(const name of ['wayBeyond20SpellRowLevel','wayBeyond20NativeSpellIdentity','wayBeyond20NativeSpellPaneMatches','wayBeyond20CommitNativeSpellCast','wayBeyond20RunNativeSpellCast'])await page.addScriptTag({content:fn(src,name)});
  await page.evaluate(()=>{cleanupMissiles();var nativeHeader=document.createElement('div');nativeHeader.className='ct-sidebar__header';nativeHeader.append(document.querySelector('.ct-sidebar__header-parent'),document.querySelector('.ct-sidebar__heading'));document.querySelector('.ct-spell-pane').prepend(nativeHeader);window.resetHijackQuickRollState=()=>{};var row=document.createElement('div');row.className='ct-spells-spell';row.dataset.level='3';row.innerHTML='<span class="ct-spell-name">Magic Missile</span><span class="ct-spells-spell__meta">Wizard</span><div class="ct-spells-spell__action"><button id="native-missile-upcast">1stCast</button></div>';row.querySelector('.ct-spell-name').onclick=()=>document.querySelector('.ct-spell-caster__casting-level-current').textContent='3rd Level';row.querySelector('button').onclick=()=>{nativeButtonClicks++;document.querySelector('[data-level="3"]').click();};document.body.append(row);});
  await page.locator('#native-missile-upcast').click();await page.locator('.wb20-missile-form').waitFor();assert.match(await page.locator('.wb20-missile-count').innerText(),/^5 missiles/);await finish();assert.deepEqual(await page.evaluate(()=>[nativeButtonClicks,wayBeyond20SpellSlotState(1).available,wayBeyond20SpellSlotState(3).available,missilePackets[0].damages]),[0,4,3,['5d4+5']]);cases++;
+ // DDB can open a base-level spell body beside its sidebar header even when
+ // the Spells list action requested an upcast. Keep its selected slot.
+ await page.evaluate(()=>{
+  cleanupMissiles();
+  const pane=document.querySelector('.ct-spell-pane'), header=pane.querySelector('.ct-sidebar__header');
+  const sidebar=document.createElement('aside');sidebar.setAttribute('aria-label','Information Sidebar');
+  pane.before(sidebar);sidebar.append(header,pane);
+  header.querySelector('.ct-sidebar__header-parent').textContent='Bard Magical Secrets';
+  const button=document.querySelector('#native-missile-upcast'), row=button.closest('.ct-spells-spell');
+  row.querySelector('.ct-spells-spell__meta').innerHTML='<span>Bard</span><span>Magical Secrets</span>';
+  row.querySelector('.ct-spell-name').onclick=()=>{};
+ });
+ await page.locator('#native-missile-upcast').click();
+ await page.locator('.wb20-missile-form').waitFor({timeout:2500});
+ assert.equal(await page.locator('[name="slot"]').inputValue(),'3');
+ assert.match(await page.locator('.wb20-missile-count').innerText(),/^5 missiles/);
+ await finish();
+ assert.deepEqual(await page.evaluate(()=>[nativeButtonClicks,wayBeyond20SpellSlotState(1).available,wayBeyond20SpellSlotState(3).available,missilePackets[0].damages]),[0,4,3,['5d4+5']]);cases++;
+ await page.evaluate(()=>{
+  const pane=document.querySelector('.ct-spell-pane'), sidebar=pane.parentElement;
+  pane.prepend(sidebar.querySelector('.ct-sidebar__header'));sidebar.before(pane);sidebar.remove();
+  document.querySelector('#native-missile-upcast').closest('.ct-spells-spell').remove();
+ });
  // Native modern display-name customization: no original-name alias in Notes.
  await page.evaluate(()=>{cleanupMissiles();var label=document.querySelector('.ct-sidebar__heading .ct-spell-name');label.className='styles_spellName__fixture';label.innerHTML='Starlight Signals<span data-tooltip-content="Spell is Customized">*</span>';document.querySelector('.ct-spell-detail__description').textContent='You create three glowing darts of magical force. Each dart strikes a creature of your choice that you can see within range. A dart deals 1d4 + 1 Force damage to its target. The darts all strike simultaneously, and you can direct them to hit one creature or several. The spell creates one more dart for each spell slot level above 1.';window.missileCast=execute('ct-spell-pane');});
  await page.locator('.wb20-missile-form').waitFor();await finish();assert.deepEqual(await page.evaluate(()=>[missilePackets[0].name,missilePackets[0].damages,wayBeyond20SpellSlotState(1).available]),['Starlight Signals',['3d4+3'],3]);cases++;
