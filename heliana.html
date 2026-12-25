@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harvesting and crafting | LightCore Bridge</title>
+  <link rel="stylesheet" href="heliana.css">
+  <script defer src="dist/heliana.js"></script>
+</head>
+<body>
+<main>
+  <p class="brand">LightCore Bridge</p>
+  <h1>Harvesting and crafting</h1>
+  <p>Use the component and recipe entries from <cite>Heliana’s Guide to Monster Hunting, Part 1</cite>. Enter completed check totals to resolve the outcome.</p>
+
+  <form id="harvest">
+    <h2>Harvest a creature</h2>
+    <p><a href="https://www.dndbeyond.com/sources/dnd/hgtmh1/harvesting" target="_blank" rel="noopener">Open Harvesting and component tables in D&D Beyond</a></p>
+    <div class="fields">
+      <label>Creature type <select name="type"></select></label>
+      <label>Size <select name="size"></select></label>
+      <label>Challenge rating <select name="cr"></select></label>
+    </div>
+    <div class="checks">
+      <label><input name="solo" type="checkbox"> Same person assesses and carves</label>
+      <label id="ritual"><input name="ritual" type="checkbox"> Carve using an eligible spellcasting ritual</label>
+    </div>
+    <p id="harvest-guide"></p>
+    <h3>Ordered components</h3>
+    <p>Enter one row per unit in the order you want to harvest it. Use the Component DC from the creature’s table.</p>
+    <div id="parts"></div>
+    <div class="buttons">
+      <button type="button" id="add-part">Add component</button>
+      <button type="button" id="add-essence">Add essence</button>
+    </div>
+    <h3>Helpers</h3>
+    <div id="helpers"></div>
+    <button type="button" id="add-helper">Add helper</button>
+    <div class="fields">
+      <label>Assessment total <input name="assessment" type="number" required></label>
+      <label>Carving total <input name="carving" type="number" required></label>
+      <label>Seconds after death when harvesting began <input name="seconds" type="number" min="0" required></label>
+    </div>
+    <div class="checks">
+      <label><input name="uninterrupted" type="checkbox" checked> Harvest proceeded without interruption</label>
+    </div>
+    <button type="submit">Resolve harvest</button>
+    <output id="harvest-result"></output>
+  </form>
+
+  <form id="craft">
+    <h2>Craft an item or cook a meal</h2>
+    <p><a href="https://www.dndbeyond.com/sources/dnd/hgtmh1/crafting" target="_blank" rel="noopener">Open Crafting, recipes, and quirk tables in D&D Beyond</a></p>
+    <div class="fields">
+      <label>Method <select name="method">
+        <option value="manufacture">Manufacture</option><option value="enchant">Enchant</option>
+        <option value="forge">Forge</option><option value="cook">Cook</option>
+      </select></label>
+      <label>Item or recipe <input name="title" maxlength="160"></label>
+    </div>
+    <div class="fields" id="physical">
+      <label>Item category <select name="category"></select></label>
+      <label id="weapon-hours">Hours from the item table <input name="customHours" type="number" min="0.01" step="any"></label>
+    </div>
+    <div class="fields" id="magical">
+      <label id="essence-label">Essence <select name="essence"></select></label>
+      <label id="complexity-label">Complexity <select name="complexity">
+        <option value="0">Simple</option><option value="1">Moderate</option><option value="2">Complex</option>
+      </select></label>
+      <label id="ingredient-label">Ingredients <select name="ingredients">
+        <option>1</option><option>2</option><option>3</option><option>4</option>
+      </select></label>
+    </div>
+    <p id="craft-guide"></p>
+    <div class="fields">
+      <label id="materials-label">Materials and tool from the item or recipe table
+        <textarea name="materials" rows="3"></textarea>
+      </label>
+      <label id="enchant-skill">Creature type for the enchanting check <select name="type"></select></label>
+    </div>
+    <section id="manufacturing-checks">
+      <h3>Manufacturing checks</h3>
+      <div id="manufacturers"></div>
+      <button type="button" data-add-shift="manufacturers">Add crafter</button>
+    </section>
+    <section id="enchanting-checks">
+      <h3>Enchanting checks</h3>
+      <div id="enchanters"></div>
+      <button type="button" data-add-shift="enchanters">Add crafter</button>
+    </section>
+    <div class="fields" id="cooking-check">
+      <label>Cook’s check total <input name="cookTotal" type="number"></label>
+      <label>Helper’s proficiency bonus <input name="cookHelper" type="number" min="0"></label>
+      <label><input name="cookHelperTrained" type="checkbox"> Helper is proficient with cook’s utensils</label>
+    </div>
+    <div class="buttons">
+      <button type="submit">Resolve crafting checks</button>
+      <button type="button" id="save-project">Save draft on this browser</button>
+      <label>Saved draft <select id="projects"><option value="">Choose a draft</option></select></label>
+      <button type="button" id="load-project">Open draft</button>
+    </div>
+    <output id="craft-result"></output>
+  </form>
+</main>
+</body>
+</html>

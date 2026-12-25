@@ -20,6 +20,7 @@ function fn(name, code=source){const m=new RegExp(`^(?:async )?function ${name}\
   function wayBeyond20ParseInteger(n){return Number.isFinite(Number(n))?Math.trunc(Number(n)):null;}
   function wayBeyond20AttacksPerAttackAction(){return 2;}
   function wayBeyond20CharacterDebug(){}
+  ${require('./combat-source')()}
   ${['wayBeyond20HasActiveCombatState','wayBeyond20NormalizeTurnTrackerState','wayBeyond20StartCombat','wayBeyond20StartNewTurn','wayBeyond20EndCombat','wayBeyond20OpenCombatWindow','wayBeyond20BuildCombatResource','wayBeyond20FindCombatSectionHost','wayBeyond20InjectTurnResourceTracker','wayBeyond20ResetTurnResourcesFromRoll20','wayBeyond20AttackActivationTurnKey','wayBeyond20SpendTurnResource'].map(name=>fn(name)).join('\n')}
   ${['wb20LocalTurnReady','wb20BuildLocalTurnOffer','wb20CombatInitiativeTotal'].filter(name=>source.includes('function '+name+'(')).map(name=>fn(name)).join('\n')}
   ${['wb20ResourceLocked','wb20CombatOwnTurn','wb20CommitCombatRequest'].map(name=>fn(name,read('src/dndbeyond/content-scripts/resources.js'))).join('\n')}

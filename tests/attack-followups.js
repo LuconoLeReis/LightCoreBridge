@@ -130,6 +130,24 @@ if (require.main === module) (async()=>{
             assert.equal(count(c,'thp:10'),1,'damage-based riders include the delivered Harm damage');
         }
     });
+    await test('failure in a post-hit prompt or temporary HP keeps recorded weapon damage and its summary', async () => {
+        for (const fail of ['smite', 'thp']) {
+            const c = sandbox({draining:true, smites:fail === 'smite'});
+            const reject = async () => { throw Error('fixture follow-up failure'); };
+            if (fail === 'smite') c.wayBeyond20MaybeAddSmite = reject;
+            else c.dndbeyondDiceRoller._roller.applyDamageBasedTempHP = reject;
+            c.wb20ShowLocalAttackTotal = async (_args, _attacks, damages) => {
+                assert.equal(damages.length, 1);
+                assert.equal(damages[0][1].total, 5);
+                c.log.push('summary');
+            };
+            assert.equal(await c.sendRollWithCharacter('attack','',c.attack()), true);
+            assert.equal(count(c, 'send:base'), 1);
+            assert.equal(count(c, 'send:damage'), 1);
+            assert.equal(count(c, 'summary'), 1);
+            assert.equal(count(c, 'warning'), 1);
+        }
+    });
     await test('granted reaction attack spends once, never again for immediate or deferred damage',async()=>{
         for (const deferred of [false,true]) {
             const c=sandbox({smites:true,draining:true});
@@ -319,9 +337,20 @@ if (require.main === module) (async()=>{
         assert.equal(count(d,'slot:1'),1);assert.equal(count(d,'spend:Channel Divinity'),1);
     });
     await test('failed weapon damage does not offer or spend optional riders',async()=>{
-        const c=sandbox({fail:'damage'});await c.sendRollWithCharacter('attack','',c.attack());
+        const c=sandbox({fail:'damage'});
+        assert.equal(await c.sendRollWithCharacter('attack','',c.attack()),false);
         assert.equal(count(c,'spend:action'),1);assert.equal(count(c,'smite-choice'),0);
         assert.equal(count(c,'slot:1'),0);assert.equal(count(c,'spend:Channel Divinity'),0);
+    });
+    await test('confirmed damage does not infer another cost from the original feature description',async()=>{
+        const c=sandbox({smites:false,draining:true});
+        c.wb20DispatchResources=async(args,_,next)=>{
+            if (args['waybeyond20-followup-phase']==='damage')
+                assert.equal(JSON.stringify(args['waybeyond20-resource-costs']),'[]');
+            return next();
+        };
+        assert.equal(await c.sendRollWithCharacter('attack','',c.attack({description:'Spend 1 use. Once per turn.'})),true);
+        assert.equal(count(c,'send:damage'),1);
     });
     await test('missed deferred attack cannot roll damage through its stale button',async()=>{
         const c=sandbox({hit:false});await c.sendRollWithCharacter('attack','',c.attack({rollDamage:false}));

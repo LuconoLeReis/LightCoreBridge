@@ -122,6 +122,10 @@ function isRoll20(title) {
     return title.includes("| Roll20");
 }
 
+function isRoll20EditorUrl(url) {
+    return /^https?:\/\/app\.roll20\.net\/editor\/?(?:[?#].*)?$/i.test(url || "");
+}
+
 function isFVTT(title) {
     return title.includes("Foundry Virtual Tabletop");
 }

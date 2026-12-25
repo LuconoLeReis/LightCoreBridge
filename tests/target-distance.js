@@ -75,7 +75,7 @@ c.wayBeyond20ScheduleActiveEffectBadgeRefresh=()=>{};
 c.wayBeyond20CharacterDebug=()=>{};
 c.wayBeyond20NormalizeNameForTokenMatch=s=>String(s||'').toLowerCase();
 vm.runInContext('let wayBeyond20LastObservedRoll20TokenId=""; let wayBeyond20LastObservedRoll20WasCharacter=false;',c);
-vm.runInContext(fn(char,'wayBeyond20HasActiveCombatState'),c);
+vm.runInContext(require('./combat-source')(),c);vm.runInContext(fn(char,'wayBeyond20HasActiveCombatState'),c);
 vm.runInContext(fn(char,'wayBeyond20ResetTurnResourcesFromRoll20'),c);
 c.wayBeyond20ResetTurnResourcesFromRoll20(messages[0].current);
 c.wayBeyond20ResetTurnResourcesFromRoll20(messages[1].current);

@@ -1,0 +1,19 @@
+html { color-scheme: light dark; }
+body { margin: 0; font: 1rem/1.55 system-ui, sans-serif; color: CanvasText; background: Canvas; }
+main { max-width: 64rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+h1, h2, h3 { line-height: 1.2; }
+h1 { margin: .25rem 0; }
+.brand { font-weight: 700; color: light-dark(#19675d, #89d9c6); }
+form { border-top: 1px solid light-dark(#b7c7c2, #546661); margin-top: 2rem; padding-top: 1rem; }
+.fields, .buttons, .checks, .row { display: flex; flex-wrap: wrap; gap: .65rem 1rem; margin: .75rem 0; align-items: end; }
+label { display: grid; gap: .2rem; }
+label:has(input[type="checkbox"]) { display: flex; align-items: center; }
+button, select, textarea, input:not([type="checkbox"]) { font: inherit; padding: .35rem .55rem; border-radius: .3rem; border: 1px solid GrayText; }
+input[type="number"] { width: 7rem; }
+textarea { width: min(25rem, 75vw); }
+button { cursor: pointer; }
+button[type="submit"] { background: light-dark(#14594d, #a8e4d6); color: light-dark(white, #153732); border-color: transparent; }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+output { display: block; margin: .9rem 0; }
+output p { margin: .35rem 0; }
+[hidden] { display: none !important; }

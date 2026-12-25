@@ -1,4 +1,4 @@
-// Read-only game observations. The only native operation is the user's picking tool.
+// Report board observations and collect completed rolls for the open board.
 var wb20ReturnTimer, wb20ReturnBusy=false, wb20ReturnPicking='', wb20ReturnTarget='', wb20ReturnTargetRevision=0;
 var wb20ReturnTracking=false, wb20ReturnContext='';
 // Remember the player's explicit follow choice for this campaign and board.
@@ -93,10 +93,14 @@ async function wb20ReturnPoll() {
         const nativeCurrent=queue?.items?.[queue.activeItemIndex]?.id;
         const visibleOrder=order.filter(c=>visible.has(c.id));
         const units=await wb20TaleSpireCall(TS.units.getDistanceUnitsForThisCampaign());
-        await wb20ReturnFetch('/state',{v:1,campaignId:campaign.id,boardId:board.id,creatures,order:visibleOrder,
+        const response=await wb20ReturnFetch('/state',{v:1,campaignId:campaign.id,boardId:board.id,creatures,order:visibleOrder,
             activeIndex:visibleOrder.findIndex(c=>c.id === nativeCurrent),activeHidden:!!nativeCurrent && !visible.has(nativeCurrent),units,tracking:wb20ReturnTracking,
             connection:document.getElementById('connection').value,
-            targetId:wb20ReturnTarget,targetRevision:wb20ReturnTargetRevision,targetSession:wb20ReturnSession});
+            targetId:wb20ReturnTarget,targetRevision:wb20ReturnTargetRevision,targetSession:wb20ReturnSession,rollDelivery:true});
+        for (const packet of response?.rolls || []) {
+            try { await wb20TaleSpireReceive(packet,{campaignId:campaign.id,boardId:board.id}); }
+            catch (error) { wb20TaleSpireStatus(`Not sent: ${String(error.message || error)}`); }
+        }
         for (const command of await wb20ReturnFetch('/commands')) if (command.type === 'pick-target') await wb20ReturnPick();
         wb20ReturnNotice(`Connected · ${creatures.length} minis · ${wb20ReturnTracking?'following turns':'turn following paused'}${wb20ReturnFollowSaved?'':' · preference not saved'}`);
     } catch (error) {wb20ReturnNotice(String(error.message || error));}

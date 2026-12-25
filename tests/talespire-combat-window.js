@@ -17,6 +17,7 @@ const c=vm.createContext({console,Date,settings:{'vtt-tab':{vtt:'talespire'}},se
     wayBeyond20BuildTurnResourceDefaults:()=>({action:1,bonusAction:1,reaction:1,movement:30,maxAction:1,maxBonusAction:1,maxReaction:1,maxMovement:30,maxHasteAction:0}),
     wayBeyond20ScheduleActiveEffectBadgeRefresh:()=>{paints++;},wayBeyond20InjectTurnResourceTracker:()=>{paints++;}});
 vm.runInContext(fs.readFileSync(path.join(root,'src/dndbeyond/content-scripts/talespire.js'),'utf8'),c);
+vm.runInContext(require('./combat-source')(),c);
 for(const name of ['wayBeyond20GetTurnTrackerState','wayBeyond20SetTurnTrackerState','wayBeyond20TurnTrackerStateEquals',
     'wayBeyond20NormalizeTurnTrackerState','wayBeyond20HasActiveCombatState','wayBeyond20StartCombat','wayBeyond20OpenCombatWindow',
     'wayBeyond20StartNewTurn','wayBeyond20EndCombat'])vm.runInContext(fn(name),c);

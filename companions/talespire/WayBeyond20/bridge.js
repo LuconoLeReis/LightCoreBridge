@@ -41,7 +41,7 @@ function wb20TaleSpireValidate(packet) {
     for (const row of packet.rows) {
         if (!row || typeof row.name !== 'string' || row.name.length > 160 ||
             typeof row.formula !== 'string' || row.formula.length > 500 ||
-            !Number.isInteger(row.total) || Math.abs(row.total) > 2147483647)
+            !(Number.isInteger(row.total) || (row.initiative === true && Number.isFinite(row.total))) || Math.abs(row.total) > 2147483647)
             throw new Error('Invalid LightCore result.');
         if (row.diceResult != null && wb20TaleSpireResultValue(row.diceResult) !== row.total)
             throw new Error('LightCore dice detail does not match its total.');
@@ -53,18 +53,25 @@ function wb20TaleSpireRemember(id) {
     wb20TaleSpireRecent = wb20TaleSpireRecent.slice(-200);
     try { localStorage.setItem('wb20-received-v1', JSON.stringify(wb20TaleSpireRecent)); } catch (_) {}
 }
-async function wb20TaleSpireReceive(packet) {
+async function wb20TaleSpireReceive(packet,destination) {
     wb20TaleSpireValidate(packet);
     if (wb20TaleSpireRecent.includes(packet.id)) return false;
     const board = await wb20TaleSpireCall(TS.boards.whereAmI());
     if (!board || !board.id) throw new Error('Load a TaleSpire board first.');
+    if (destination) {
+        const campaign=await wb20TaleSpireCall(TS.campaigns.whereAmI());
+        if (board.id!==destination.boardId || campaign?.id!==destination.campaignId)
+            throw new Error('The TaleSpire board changed before delivery.');
+    }
     // Record before the game API to prevent duplicated output on reentrant URLs
     // or a reload after an ambiguous game response. Failed handoffs are not retried.
     wb20TaleSpireRemember(packet.id);
     const who = wb20TaleSpireSafeText(packet.who, 100);
     const title = wb20TaleSpireSafeText(packet.title, 140);
     const summary = `${who}, ${title}`;
-    if (packet.rows.length && packet.audience === 'board') {
+    // TaleSpire native dice results accept integers. Decimal Initiative uses
+    // audience-preserving chat so neither its modifier nor tiebreaker is lost.
+    if (packet.rows.length && packet.audience === 'board' && packet.rows.every(row => Number.isInteger(row.total))) {
         const groups = packet.rows.map(row => ({
             name: `${summary}: ${wb20TaleSpireSafeText(row.name, 140)}${row.critical ? ' [Critical]' : ''}${row.failure ? ' [Critical failure]' : ''} (${wb20TaleSpireSafeText(row.formula, 500)})`,
             // Report the actual WB20 total, never invent or reroll die faces.

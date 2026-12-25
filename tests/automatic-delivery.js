@@ -38,6 +38,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
   w.context.wayBeyond20SendTaleSpire=(_req,_sender,cb)=>{w.handoffs.push('native');cb({delivered:true});};
   w.deliver('automatic-native');await tick();await tick();
   assert.equal(w.handoffs.length,connected?1:0);
+  assert.deepEqual(w.rollTabs(),[11,22,23],"a missing TaleSpire board never suppresses other VTTs");
   assert.equal(w.replies.length,1);
  }
  const mismatch=worker(null);await mismatch.releaseSettings();

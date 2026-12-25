@@ -66,7 +66,10 @@ function wb20TSApplySnapshot(snapshot, continuous = false) {
     wb20TSPendingState=null;
     wb20TSContext=snapshot.campaignId+'|'+snapshot.boardId;
     wb20TSFeed=snapshot;
-    const previous=pending || wb20TSGetState();
+    // A battle this same board is still running may continue from its saved record.
+    const saved=wb20SavedCombat();
+    const boardLive=snapshot.tracking && (snapshot.order[snapshot.activeIndex] || snapshot.activeHidden);
+    const previous=pending || (boardLive && saved?.combatSource === 'TaleSpire' && saved.inCombat ? saved : wayBeyond20GetTurnTrackerState());
     let state=wayBeyond20NormalizeTurnTrackerState(previous,wayBeyond20GetTrackedSpellEffects());
     const ordered=snapshot.order.map(entry=>snapshot.creatures.find(c=>c.id === entry.id)).filter(Boolean);
     const rest=snapshot.creatures.filter(c=>!ordered.some(o=>o.id === c.id));
@@ -82,18 +85,33 @@ function wb20TSApplySnapshot(snapshot, continuous = false) {
     const turnKey=active?wb20TSKey(active.id):'';
     // A reconnect or first observation never resets counters. A verified change
     // from another native combatant to this linked mini resets exactly once.
-    const changed=previous.currentRoll20Turn?.tokenId && previous.currentRoll20Turn.tokenId !== turnKey;
-    if (continuous && snapshot.tracking && active && changed && isOwn && previous.inCombat && oldContext === wb20TSContext) {
-        state=wayBeyond20NormalizeTurnTrackerState(state,wayBeyond20GetTrackedSpellEffects(),{reset:true});
-        state.localTurnNumber=(previous.localTurnNumber || 0)+1;
+    const previousTurn=wb20TurnObservation(previous);
+    const changed=!!previousTurn?.tokenId && previousTurn.tokenId !== turnKey;
+    // A GM stepping back before our turn restores the one pre-refresh backup.
+    if (continuous && snapshot.tracking && active && (changed || isOwn && previous.turnEconomyBackup?.manual) && previous.inCombat && oldContext === wb20TSContext) {
+        const fromActive=(targets,key)=>{const ids=(targets || []).map(t=>t.tokenId),at=ids.indexOf(key);return at < 0 ? [] : ids.slice(at).concat(ids.slice(0,at));};
+        const back=wb20TurnSteppedBack(fromActive(previous.knownTargets,previousTurn?.tokenId),fromActive(state.knownTargets,turnKey));
+        state=wb20ApplyTurnEconomy(state,wayBeyond20GetTrackedSpellEffects(),
+            {back,changed,wasOwn:!!previousTurn?.isThisCharactersTurn,isOwn});
+        if (isOwn && !back) state.lastRoll20TurnKey=turnKey;
     }
     if (snapshot.tracking && active) {
         if (state.suppressedRoll20TurnKey === turnKey) {state.inCombat=false; state.combatSource=''; state.currentRoll20Turn=null;}
         else {
             state.inCombat=true; state.suppressedRoll20TurnKey='';
             state.combatSource='TaleSpire'; state.combatStartedAt=state.combatStartedAt || Date.now();
+            state.localTurnNumber=Number(state.localTurnNumber) || 0;
+            if (isOwn && previous.combatSource === 'D&D Beyond Initiative' && !previousTurn && state.localTurnNumber === 1)
+                state.lastRoll20TurnKey=turnKey;
+            wb20ConfirmCombat(state);
             state.currentRoll20Turn={tokenId:turnKey,tokenName:active.name,turnKey,isThisCharactersTurn:isOwn,pr:''};
         }
+    } else if (snapshot.tracking && !snapshot.order.length && continuous && oldContext === wb20TSContext &&
+        (state.combatSource === 'TaleSpire' || state.turnEconomyBackup?.manual?.source === 'TaleSpire')) {
+        // The board is still followed and its turn order is now empty: that battle is over.
+        state.inCombat=false; state.combatSource=''; state.combatStartedAt=null;
+        delete state.turnEconomyBackup;
+        state.currentRoll20Turn=null; state.localTurnNumber=0; state.suppressedRoll20TurnKey='';
     } else if (!snapshot.tracking && state.combatSource === 'TaleSpire') {
         state.inCombat=false;
         // Pausing releases only TaleSpire's turn authority. A manually opened

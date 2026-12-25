@@ -43,6 +43,7 @@ const DNDBEYOND_CHARACTER_PAGE_DEPS = [
 ];
 
 const SRC_FILES = {
+    heliana: ["src/heliana/rules.js", "src/heliana/workbench.js"],
     background: [
         "src/common/constants.js",
         "src/common/utils.js",
@@ -52,6 +53,11 @@ const SRC_FILES = {
         "src/talespire/return-client.js",
         "src/reliability/recovery-scope.js",
         "src/reliability/recovery-background.js",
+        "vendor/lightcore-session-client/client.js",
+        "src/lightcore/sync-vtt.js",
+        "src/lightcore/sync-native.js",
+        "src/lightcore/sync-idb.js",
+        "src/lightcore/sync-host.js",
         "src/extension/background.js"
     ],
     options: [
@@ -60,7 +66,8 @@ const SRC_FILES = {
         "libs/FileSaver.min.js",
         "src/common/settings.js",
         "src/extension/settings-navigation.js",
-        "src/extension/options.js"
+        "src/extension/options.js",
+        "src/lightcore/sync-options.js"
     ],
     default_popup: [
         "src/common/sandbox-header.js",
@@ -82,6 +89,7 @@ const SRC_FILES = {
     ],
     roll20: [
         ...ROLL_RENDERER_DEPS,
+        "src/lightcore/sync-vtt.js",
         "src/roll20/renderer.js",
         "src/roll20/content-script.js"
     ],
@@ -99,12 +107,14 @@ const SRC_FILES = {
         "src/common/utils.js",
         "libs/FileSaver.min.js",
         "src/common/settings.js",
+        "src/lightcore/sync-vtt.js",
         "src/fvtt/content-script.js",
         "src/common/sandbox-footer.js"
     ],
     fvtt_script: [
         "src/common/sandbox-header.js",
         ...ROLL_RENDERER_DEPS,
+        "src/lightcore/sync-vtt.js",
         "src/fvtt/page-script.js",
         "src/common/sandbox-footer.js"
     ],
@@ -169,6 +179,7 @@ const SRC_FILES = {
         "src/dndbeyond/content-scripts/attack-handoff.js",
         "src/dndbeyond/content-scripts/header.js",
         "src/reliability/sheet-load-diagnostics.js",
+        "src/dndbeyond/content-scripts/magic-missile.js",
         "src/dndbeyond/content-scripts/healing-cast.js",
         "src/dndbeyond/content-scripts/healing-actions.js",
         "src/dndbeyond/content-scripts/cleric-features.js",
@@ -176,6 +187,8 @@ const SRC_FILES = {
         "src/dndbeyond/content-scripts/familiar-forms.js",
         "src/dndbeyond/content-scripts/familiar-profiles.js",
         "src/dndbeyond/content-scripts/familiar-card.js",
+        "src/dndbeyond/content-scripts/familiar-extras.js",
+        "src/lightcore/sync-sheet.js",
         "src/dndbeyond/content-scripts/character.js",
     ],
     dndbeyond_source: [
@@ -377,7 +390,7 @@ watch = () => {
     gulp.watch(["manifest.json", "manifest_ff.json", "dist/**"], gulp.series([
         "copy-chrome-dist", "chrome-manifest", "copy-firefox-dist", "firefox-manifest"
     ]));
-    gulp.watch(["options.*", "*.html"], gulp.series([
+    gulp.watch(["options.*", "heliana.css", "*.html"], gulp.series([
         "copy-misc", "build-chrome", "build-firefox"
     ]));
 }
@@ -424,6 +437,8 @@ gulp.task("copy-misc", () => {
         "popup.html",
         "options.html",
         "options.css",
+        "heliana.html",
+        "heliana.css",
         "Updates.html",
         "Updates.css"
     ])

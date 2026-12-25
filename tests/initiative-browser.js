@@ -247,6 +247,7 @@ async function checkGameLog(browser) {
             assert.equal(standalone.entry.data.rolls[0].result.total,20);
             assert.equal(standalone.entry.messageScope,'userId');
         }
+        if(process.env.WB20_INITIATIVE_TIMEOUT_TEST)await require('./initiative-timeout-fixture.js')(page);
     } finally {
         await page.close();
     }

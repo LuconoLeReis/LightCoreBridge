@@ -61,13 +61,16 @@ function wb20WireFamiliarPicker(root) {
         const type=root.querySelector('[name="familiar-type"]');
         if(Array.from(type.options).some(o=>o.value===profile.creatureType))type.value=profile.creatureType;
     });
+    const selected=typeof wb20FamiliarSummonChoices!=='undefined' ? wb20FamiliarSummonChoices.get(character) : null;
+    const index=selected ? plan.profiles.findIndex(p=>p.name===selected.name && p.url===selected.url) : -1;
+    if(index>=0){select.value=String(index);select.dispatchEvent(new Event('change',{bubbles:true}));}
 }
 async function wb20ManageSavedFamiliars() {
     const owner=character,profiles=wb20FamiliarProfiles(owner),e=wb20FeatureEscape;
     const form=await wb20FeatureForm('Saved familiars',
         '<p>Named summons are saved here. Only one familiar is active at a time. HP is rolled again when you summon one.</p>'+ 
-        (profiles.length?'<label>View a saved familiar<select name="profile-view"><option value="">Choose a familiar</option>'+profiles.map((p,i)=>'<option value="'+i+'">'+e(p.name)+': '+e(p.formName)+'</option>').join('')+'</select></label>':'<p>No named familiars have been saved.</p>')+
-        '<label>Import saved familiars (optional)<input type="file" name="profile-import" accept="application/json,.json"></label>','View or import','Close');
+        (profiles.length?'<label>Saved familiar<select name="profile-view"><option value="">Choose a familiar</option>'+profiles.map((p,i)=>'<option value="'+i+'">'+e(p.name)+': '+e(p.formName)+'</option>').join('')+'</select></label>':'<p>No named familiars have been saved.</p>')+
+        '<label>What would you like to do?<select name="profile-action"><option value="summon">Summon selected familiar</option><option value="view">View card</option></select></label><p>Summon opens Find Familiar with your saved form selected. Only a successful cast spends its resource.</p><label>Import saved familiars (optional)<input type="file" name="profile-import" accept="application/json,.json"></label>','Continue','Close');
     if(!form || owner!==character)return false;
     const file=form.find('[name="profile-import"]')[0]?.files?.[0];
     if(file) {
@@ -79,6 +82,7 @@ async function wb20ManageSavedFamiliars() {
     }
     const raw=form.find('[name="profile-view"]').val();if(raw==='' || raw===undefined)return false;
     const profile=profiles[Number(raw)];if(!profile)return false;
+    if(form.find('[name="profile-action"]').val()==='summon')return wb20SummonSavedFamiliar(profile,owner);
     const bonus=wb20FamiliarFriend(owner)?.bonus || 0;
     if(!profile.base){alertify.warning('This saved form’s card will be built from DDB when it is summoned.');return false;}
     return wb20FeatureForm('Saved familiar: '+profile.name,wb20FamiliarCardHTML({name:profile.name,appearance:profile.appearance,

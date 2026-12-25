@@ -613,11 +613,12 @@ if (!window.__beyond20_mb2_initialized__) {
         try {
             if (entry?.gameLog?.group && entry.rollId)
                 flushAttackDamageLogGroup(getAttackDamageLogGroup(entry.gameLog.group));
-            if (!entry?.ddbFulfilled) return;
+            if (!entry?.ddbFulfilled || entry.gameLog?.initiative) return;
             dispatchGameLogRoll(entry.ddbFulfilled);
         } catch (e) {
             console.warn("WayBeyond20: failed to dispatch original fulfilled", e);
         } finally {
+            clearTimeout(entry?.expiryTimer);
             const index = b20OverrideQueue.indexOf(entry);
             if (index >= 0) b20OverrideQueue.splice(index, 1);
         }
@@ -656,6 +657,7 @@ if (!window.__beyond20_mb2_initialized__) {
             _dispatchOriginalFulfilled(entry);
             return;
         } finally {
+            clearTimeout(entry?.expiryTimer);
             const stillThere = b20OverrideQueue[idx] === entry;
             if (stillThere) b20OverrideQueue.splice(idx, 1);
         }
@@ -722,7 +724,7 @@ if (!window.__beyond20_mb2_initialized__) {
             }
 
             // No rollData yet, start fallback timer
-            if (!entry.fallbackTimer) {
+            if (!entry.gameLog?.initiative && !entry.fallbackTimer) {
                 entry.fallbackTimer = setTimeout(() => {
                     entry.fallbackTimer = null;
                     _dispatchOriginalFulfilled(entry);
@@ -751,7 +753,7 @@ if (!window.__beyond20_mb2_initialized__) {
         _installB20OverrideHooksOnce();
 
         const types = new Set((rollData.rolls || []).map(roll => nativeRollTypes[roll.type]));
-        b20OverrideQueue.push({
+        const entry = {
             action: rollData.gameLog?.initiative ? "Initiative" : normalizeActionName(rollData.name),
             rollType: types.size === 1 ? types.values().next().value : undefined,
             gameLog: rollData.gameLog,
@@ -761,7 +763,13 @@ if (!window.__beyond20_mb2_initialized__) {
             fallbackTimer: null,
             createdAt: Date.now(),
             request: rollData.request || {}
-        });
+        };
+        b20OverrideQueue.push(entry);
+        if(entry.gameLog?.initiative)entry.expiryTimer=setTimeout(()=>{
+            const index=b20OverrideQueue.indexOf(entry);
+            if(index>=0)b20OverrideQueue.splice(index,1);
+            // No matched final result is available: never substitute a known bare die.
+        },60000);
     }
 
     function cancelCorrelatedRoll(id) {

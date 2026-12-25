@@ -509,6 +509,8 @@ class Beyond20RollRenderer {
 
         html += "</div>";
         const character = (request.whisper == WhisperType.HIDE_NAMES) ? this._settings["hidden-monster-replacement"] : request.character.name;
+        const sessionWhisper = request.whisper;
+        const originalSessionWhisper = request["original-whisper"];
         const discordChannel = getDiscordChannel(this._settings, request.character)
         if(!request['waybeyond20-local-summary'])postToDiscord(discordChannel ? discordChannel.secret : "", request, title, source, attributes, description, attack_rolls, roll_info, damage_rolls, total_damages, open, this._settings).then(discord_error => {
             if (discord_error != undefined)
@@ -529,6 +531,10 @@ class Beyond20RollRenderer {
         const json_attack_rolls = attack_rolls.map(r => r.toJSON ? r.toJSON() : r);
         const json_damage_rolls = damage_rolls.map(([l, r, f]) => r.toJSON ? [l, r.toJSON(), f] : [l, r, f]);
         const json_total_damages = Object.fromEntries(Object.entries(total_damages).map(([k, v]) => [k, v.toJSON ? v.toJSON() : v]));
+        if (typeof lcSyncOfferRoll === "function") {
+            lcSyncOfferRoll(request, title, sessionWhisper, originalSessionWhisper,
+                json_attack_rolls, json_damage_rolls, json_total_damages);
+        }
         if (request.sendMessage && this._displayer.sendMessage) {
             this._displayer.sendMessage(request, title, html, character, request.whisper, play_sound, source, attributes, description, json_attack_rolls, roll_info, json_damage_rolls, json_total_damages, open)
         } else if (canPostHTML) {
@@ -796,7 +802,10 @@ class Beyond20RollRenderer {
                     } else {
                         damage_flags = DAMAGE_FLAGS.CONDITIONAL;
                     }
-                } else if (dmg_type.includes("(") && dmg_type.includes(")")) {
+                } else if (!(request["waybeyond20-magic-missile"]?.rule === "magic-missile" &&
+                    i >= request["waybeyond20-magic-missile"].damageOffset &&
+                    i < request["waybeyond20-magic-missile"].damageOffset + request["waybeyond20-magic-missile"].groups.length) &&
+                    dmg_type.includes("(") && dmg_type.includes(")")) {
                     const base_type = dmg_type.split("(")[0].trim();
                     const isVersatileHand = dmg_type.includes("(1-Hand)") || dmg_type.includes("(2-Hand)");
                     const isHpVariant = dmg_type.includes("(Full HP)") || dmg_type.includes("(Missing HP)");

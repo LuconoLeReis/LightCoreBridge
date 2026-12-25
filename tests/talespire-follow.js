@@ -26,6 +26,20 @@ function fn(source,name){const match=new RegExp('^(?:async )?function '+name+'\\
  return source.slice(match.index,end?match.index+match[0].length+end.index:undefined);}
 (async()=>{
  let p=producer();await idle(p.c);assert.equal(posts.at(-1).tracking,false);assert.equal(posts.at(-1).order.length,9);
+ const published=[];
+ p.c.wb20TaleSpireReceive=async(packet,destination)=>published.push({id:packet.id,...destination});
+ const fetchState=p.c.wb20ReturnFetch;
+ p.c.wb20ReturnFetch=async(route,data)=>{
+  const response=await fetchState(route,data);
+  if(route==='/state') {
+   assert.equal(data.rollDelivery,true);
+   return {ok:true,rolls:[{id:'fixture-roll'}]};
+  }
+  return response;
+ };
+ await p.c.wb20ReturnPoll();
+ assert.deepEqual(published,[{id:'fixture-roll',campaignId:'campaign-a',boardId:'board-a'}]);
+ p.c.wb20ReturnFetch=fetchState;
  p.nodes['follow-turns'].checked=true;p.nodes['follow-turns'].onchange();await idle(p.c);assert.equal(posts.at(-1).tracking,true);assert.equal(nativeWrites,1,'explicit choice is saved through the native Symbiote API');
  p=producer();await idle(p.c);assert.equal(p.nodes['follow-turns'].checked,true,'explicit choice survives panel reload');assert.equal(posts.at(-1).tracking,true);
  board='board-b';await p.c.wb20ReturnPoll();assert.equal(posts.at(-1).tracking,false,'new board starts paused');
@@ -52,6 +66,7 @@ function fn(source,name){const match=new RegExp('^(?:async )?function '+name+'\\
  wayBeyond20ScheduleActiveEffectBadgeRefresh:()=>{},wayBeyond20InjectTurnResourceTracker:()=>{}});
  vm.runInContext(read('src/dndbeyond/content-scripts/talespire.js'),c);
  const src=read('src/dndbeyond/content-scripts/character.js');
+ vm.runInContext(require('./combat-source')(),c);
  for(const n of ['wayBeyond20GetTurnTrackerState','wayBeyond20SetTurnTrackerState','wayBeyond20TurnTrackerStateEquals','wayBeyond20NormalizeTurnTrackerState','wayBeyond20HasActiveCombatState','wayBeyond20StartCombat','wayBeyond20EndCombat'])vm.runInContext(fn(src,n),c);
  values['waybeyond20-talespire-turn-states']={'':{inCombat:true,combatSource:'D&D Beyond Initiative',combatStartedAt:1,action:0}};
  assert.equal(Object.keys(c.wayBeyond20GetTurnTrackerState()).length,0,'old persisted unscoped state is not exposed to pre-feed resource or Correction writes');

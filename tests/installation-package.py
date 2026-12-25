@@ -12,8 +12,10 @@ with zipfile.ZipFile(archive) as z:
  assert set(names)==set(expected)
  for n,data in expected.items():assert z.read(n)==data,n
  manifest=json.loads(z.read('manifest.json'))
- assert manifest['name']=='LightCore Bridge' and manifest['version']=='2.20.257'
- assert manifest['version_name']=='LightCore Bridge 1.73.125'
+ source_manifest=json.loads((build.parent.parent/'manifest.json').read_text(encoding='utf-8'))
+ assert manifest['name']=='LightCore Bridge'
+ for field in ['version','version_name','manifest_version']:
+  assert manifest[field]==source_manifest[field],field
  for n in ['LICENSE','LICENSE.MIT','INSTALL.html','README.txt']:assert n in names
  with tempfile.TemporaryDirectory(prefix='LCB-install-roundtrip-') as scratch:
   permanent=Path(scratch)/'LightCore';permanent.mkdir()

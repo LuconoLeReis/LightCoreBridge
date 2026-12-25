@@ -121,7 +121,7 @@ function createSandbox({ readDelay = 4, writeDelay = 4, failFirstWrite = false }
         topLevelDeclaration(settingsSource, "let wayBeyond20SettingsOriginToken"),
         ...SETTINGS_FUNCTIONS.map(name => topLevelFunction(settingsSource, name)),
         topLevelFunction(settingsSource, "wayBeyond20SettingsOrigin", { optional: true }),
-        ...CONTENT_FUNCTIONS.map(name => topLevelFunction(characterSource, name)),
+        require('./combat-source')(), ...CONTENT_FUNCTIONS.map(name => topLevelFunction(characterSource, name)),
         ...OPTIONAL_CONTENT_FUNCTIONS.map(name => topLevelFunction(characterSource, name, { optional: true })),
         ...['wb20TargetRecord','wb20TargetEdit','wb20TargetChoose','wb20AttackBoardKey','wb20TargetObserveAttack'].map(name=>topLevelFunction(targetSource,name)),
         `class TestCharacter {

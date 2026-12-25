@@ -321,7 +321,9 @@ async function exerciseHelpers(character, globalSettings) {
         const { ctx } = createExtensionContext({}, []);
         const characterSettings = vm.runInContext("character_settings", ctx);
         const optionsList = vm.runInContext("options_list", ctx);
-        assert.deepEqual(Array.from(vm.runInContext("WAYBEYOND20_CHARACTER_HELPER_SETTINGS", ctx)), HELPERS);
+        assert.deepEqual(Array.from(vm.runInContext("WAYBEYOND20_CHARACTER_HELPER_SETTINGS", ctx)), [...HELPERS,'waybeyond20-all-actions']);
+        assert.equal(characterSettings['waybeyond20-all-actions'].default,false,'merged layout is opt-in');
+        assert.equal(optionsList['waybeyond20-all-actions'],undefined,'layout is per character, not global');
         for (const key of HELPERS) {
             assert.equal(characterSettings[key].type, "bool", key);
             assert.equal(characterSettings[key].default, true, key);
@@ -383,6 +385,8 @@ async function exerciseHelpers(character, globalSettings) {
             assert.ok(input, `popup must render ${key} without a class or feature proxy`);
             assert.equal(input.checked, key !== "waybeyond20-mage-armor-helper", `popup loads stored ${key}`);
         }
+        assert.equal(popupA.dom.byId.get('waybeyond20-all-actions').checked,false,'new layout starts off in the actual popup');
+        popupA.dom.byId.get('waybeyond20-all-actions').checked=true;
 
         popupA.dom.byId.get("wizard-occultist-intrusion-helper").checked = false;
         popupA.ctx.save_settings();
@@ -390,6 +394,7 @@ async function exerciseHelpers(character, globalSettings) {
         assert.equal(storage["character-111"]["wizard-occultist-intrusion-helper"], false);
         assert.equal(storage["character-111"]["waybeyond20-mage-armor-helper"], false);
         assert.equal(storage["character-111"]["paladin-smite-prompt"], true);
+        assert.equal(storage['character-111']['waybeyond20-all-actions'],true,'popup persists opt-in for this character');
         assert.ok(messages.some(m => m.action === "settings" && m.type === "character" && m.id === "111" &&
             m.settings["wizard-occultist-intrusion-helper"] === false), "saved character settings are broadcast for that ID");
 
@@ -406,6 +411,7 @@ async function exerciseHelpers(character, globalSettings) {
         popupB.ctx.populateCharacter(characterResponse("222", {}));
         await flush();
         for (const key of HELPERS) assert.equal(popupB.dom.byId.get(key).checked, true, `character B renders ${key} on`);
+        assert.equal(popupB.dom.byId.get('waybeyond20-all-actions').checked,false,'another character remains opted out');
         popupB.ctx.save_settings();
         await flush();
         const storedB = await loadStored(ctx, "character-222");

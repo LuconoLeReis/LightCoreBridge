@@ -36,6 +36,7 @@ assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(wayBeyond20ReadTurnO
             function wayBeyond20StartNewTurn(){state={...state,localTurnNumber:2};wayBeyond20ScheduleActiveEffectBadgeRefresh();}
             function wayBeyond20EndCombat(){state={...state,inCombat:false};wayBeyond20ScheduleActiveEffectBadgeRefresh();}
             const wb20DismissedLocalTurnOffers=new WeakMap();
+            ${require('./combat-source')()}
             ${['wayBeyond20HasActiveCombatState','wayBeyond20AttacksPerAttackAction','wayBeyond20BuildCombatResource','wayBeyond20FindCombatSectionHost','wayBeyond20InjectTurnResourceTracker','wayBeyond20AttackActivationTurnKey','wb20LocalTurnReady','wb20BuildLocalTurnOffer','wb20CombatInitiativeTotal'].map(n=>fn(source,n)).join('\n')}
             ${fn(source,'wayBeyond20ScheduleActiveEffectBadgeRefresh').replace('function wayBeyond20ScheduleActiveEffectBadgeRefresh(', 'function schedulePlacementRefresh(')}
         `});

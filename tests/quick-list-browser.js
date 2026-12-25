@@ -283,6 +283,7 @@ function fn(name) {
         await page.evaluate(()=>history.replaceState(null,'','/'));
         assert.equal(await page.evaluate(()=>wb20QuickAutomaticDiscoveryAllowed()),true,
             'Normal startup retains existing discovery behavior');
+        if(process.env.WB20_TEST_ALL_ACTIONS==='1') await require('./all-actions-cases')(page,root);
         console.log("PASS universal quick list, including automatic remembered-description batching, cache reuse, manager deferral and bounded failure; no casting");
     } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -15,6 +15,7 @@ const c=vm.createContext({console,settings:{'vtt-tab':{vtt:'fvtt'}},character:{_
     wayBeyond20GetTrackedSpellEffects:()=>[],wayBeyond20ScheduleActiveEffectBadgeRefresh:()=>{},wayBeyond20CharacterDebug:()=>{},
     wayBeyond20ParseInteger:value=>Number.isFinite(Number(value))?Math.trunc(Number(value)):null,
     wayBeyond20BuildTurnResourceDefaults:()=>({action:1,bonusAction:1,reaction:1,movement:30,maxAction:1,maxBonusAction:1,maxReaction:1,maxMovement:30,maxHasteAction:0,hasteAction:0})});
+vm.runInContext(require('./combat-source')(),c);
 for(const name of ['wayBeyond20GetTurnTrackerState','wayBeyond20TurnTrackerStateEquals','wayBeyond20SetTurnTrackerState',
     'wayBeyond20NormalizeTurnTrackerState','wayBeyond20HasActiveCombatState','wayBeyond20NormalizeNameForTokenMatch',
     'wayBeyond20CharacterMatchesMessageCharacter','wayBeyond20BindRoll20Token','wayBeyond20ResetTurnResourcesFromRoll20']) vm.runInContext(fn(name),c);

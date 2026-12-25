@@ -902,6 +902,10 @@ async function handleOGLRenderedRoll(request) {
         }
     }
 
+    if (typeof lcSyncRoll20Result === "function") {
+        const firstResult = atk_props.r1 !== undefined ? "r1" : "dmg1";
+        if (atk_props[firstResult] !== undefined) atk_props[firstResult] = lcSyncRoll20Result(atk_props[firstResult], request);
+    }
     message += template(request, atkType, atk_props) + "\n";
 
     let damages = request.damage_rolls.slice(2)
@@ -1002,6 +1006,10 @@ async function handleRenderedRoll(request) {
         !originalRequest["waybeyond20-managed-damage"]) {
         rollDamages = `beyond20-rendered-roll-button-${Math.random()}`;
         properties["Roll Damages"] = `[Click](!${rollDamages})`;
+    }
+    if (typeof lcSyncRoll20Result === "function") {
+        const firstResult = request.attack_rolls.length ? request.title : request.damage_rolls[0]?.[0];
+        if (firstResult && properties[firstResult] !== undefined) properties[firstResult] = lcSyncRoll20Result(properties[firstResult], request);
     }
     let message = createTable(request, title, properties);
     if (originalRequest.type === "initiative" && settings["initiative-tracker"]) {
@@ -1131,6 +1139,8 @@ function handleMessage(request, sender, sendResponse) {
         Promise.resolve().then(()=>handleRenderedRoll(request)).then(
             delivered=>sendResponse({delivered:delivered === true}),()=>sendResponse({delivered:false}));
         return true;
+    } else if (request.action === "waybeyond20-turn-request") {
+        sendCustomEvent("RequestCurrentTurn", []);
     } else if (request.action === "update-combat") {
         sendCustomEvent("CombatTracker", [request.combat, settings]);
     }
@@ -1145,3 +1155,4 @@ sendCustomEvent("disconnect");
 injectPageScript(chrome.runtime.getURL('dist/roll20_script.js'));
 injectSettingsButton();
 initializeAlertify();
+if (typeof lcSyncWatchRoll20Chat === "function") lcSyncWatchRoll20Chat(document.getElementById("textchat"));

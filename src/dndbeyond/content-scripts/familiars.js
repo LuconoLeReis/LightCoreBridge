@@ -174,7 +174,7 @@ async function wb20PrepareFamiliarCast(args, {name, description, display, damage
         if (owner !== character) return;
         await wb20SaveFamiliar(owner,{...existing,owner:String(owner._id),kind:'familiar',id:'familiar',
             name:selected.familiarName || base.name,familiarName:selected.familiarName,appearance:selected.appearance,creatureType:selected.type,base,nextBase:null,
-            sourceNote:selected.sourceNote || '',castId,revision:castId,castLevel:level,bonus,rules,status:'present',action:1,bonusAction:1,reaction:1,turn:1,
+            sourceNote:selected.sourceNote || '',castId,revision:castId,castLevel:level,bonus,rules,status:'present',nativeExtrasPending:true,action:1,bonusAction:1,reaction:1,turn:1,
             hp:hp?.hp ?? null,maxHP:hp?.maxHP ?? null,formula:hp?.formula || null,hpResolvedForCast:hp ? castId : null,senses:null,
             features:wb20CurrentFeatureRules(owner).filter(r=>/familiar/i.test(r.name+' '+r.text)).map(r=>({name:r.name,text:r.text}))});
         if(typeof wb20SaveFamiliarProfiles==='function') {
@@ -190,7 +190,8 @@ async function wb20PrepareFamiliarCast(args, {name, description, display, damage
         if(!nameSaved)alertify.warning('The familiar completed, but its remembered name could not be saved.');
         }
         wb20FamiliarDelivery.delete(owner);
-        if(typeof wb20FamiliarCard==='function')wb20FamiliarCard();
+        if(typeof wb20FamiliarExtrasCasts!=='undefined')wb20FamiliarExtrasCasts.set(args,{owner,castId});
+        else if(typeof wb20FamiliarCard==='function')wb20FamiliarCard();
     })());
     return true;
 }
@@ -293,10 +294,12 @@ function wb20FamiliarControls() {
             list=document.createElement('details');list.className='wb20-companion-list';
             const summary=document.createElement('summary');summary.textContent='Companions';list.append(summary);anchor.after(list);
         }
-        let button=list.querySelector('button');
+        let savedButton=list.querySelector('[data-wb20-saved-familiars]');
+        if(!savedButton){savedButton=document.createElement('button');savedButton.type='button';savedButton.dataset.wb20SavedFamiliars='true';savedButton.textContent='Saved familiars';savedButton.onclick=()=>wb20ManageSavedFamiliars().catch(console.warn);list.append(savedButton);}
+        let button=list.querySelector('button:not([data-wb20-saved-familiars])');
         if (!button) {button=anchor.cloneNode(false);button.removeAttribute('id');list.append(button);button.onclick=()=>wb20FamiliarCard().catch(console.warn);}
         const familiar=wb20Companions()[0];
-        const label=familiar ? `${familiar.name} · LCB HP ${familiar.hp ?? '?'}/${familiar.maxHP ?? '?'} · ${familiar.status}${familiar.senses ? ' · Sharing senses' : ''}` : 'No familiar tracked; open it in Extras';
+        const label=familiar ? `${familiar.name} · LCB HP ${familiar.hp ?? '?'}/${familiar.maxHP ?? '?'} · ${familiar.status}${familiar.senses ? ' · Sharing senses' : ''}` : 'Choose a saved familiar to summon';
         if (button.textContent !== label) button.textContent=label;
     }
 

@@ -33,6 +33,7 @@ const c = vm.createContext({console,Campaign:{get:()=>raw,activePage:()=>page},
     wayBeyond20GetGraphicName:id=>id==='self'?'Hero':'Zombie',
     wayBeyond20ReadTurnOrderTargets:order=>order.map(e=>({key:e.id,tokenId:e.id})),
     sendCustomEvent:(_name,args)=>{messages.push(args[0]);c.wayBeyond20ResetTurnResourcesFromRoll20(args[0].current);}});
+vm.runInContext(require('./combat-source')(),c);
 for(const name of ['wayBeyond20NormalizeTurnTrackerState','wayBeyond20HasActiveCombatState','wayBeyond20ResetTurnResourcesFromRoll20'])
     vm.runInContext(fn(receiver,name),c);
 for(const name of ['wayBeyond20ReadCurrentTurn','wayBeyond20PollCurrentTurn']) vm.runInContext(fn(producer,name),c);

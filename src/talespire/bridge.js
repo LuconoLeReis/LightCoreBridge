@@ -44,12 +44,14 @@ function wayBeyond20TaleSpirePacket(message) {
     const rows = [];
     const add = (name, roll) => {
         if (!roll || roll.discarded) return;
-        if (!Number.isInteger(roll.total) || Math.abs(roll.total) > 2147483647)
-            throw new Error('TaleSpire cannot display this non-integer or oversized roll total.');
+        const initiative = message.request?.type === 'initiative';
+        if (!(Number.isInteger(roll.total) || (initiative && Number.isFinite(roll.total))) || Math.abs(roll.total) > 2147483647)
+            throw new Error('TaleSpire cannot display this invalid or unsupported roll total.');
         const formula = String(roll.formula || '');
         if (formula.length > 500) throw new Error('This formula is too long for the TaleSpire handoff.');
         rows.push({name: text(name, 140), formula, total: roll.total,
-            diceResult: wayBeyond20TaleSpireDiceResult(roll),
+            ...(initiative ? {initiative: true} : {}),
+            diceResult: Number.isInteger(roll.total) ? wayBeyond20TaleSpireDiceResult(roll) : null,
             critical: !!roll['critical-success'], failure: !!roll['critical-failure']});
     };
     for (const roll of message.attack_rolls || []) add(title, roll);
@@ -65,19 +67,9 @@ function wayBeyond20TaleSpirePacket(message) {
         audience: whisper === 1 ? 'gms' : 'board', rows};
 }
 
-function wayBeyond20TaleSpireURL(prefix, packet) {
-    const json = JSON.stringify(packet);
-    const encoded = btoa(Array.from(new TextEncoder().encode(json), b => String.fromCharCode(b)).join(''))
-        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const url = wayBeyond20TaleSpirePrefix(prefix) + encoded;
-    if (url.length > 7500) throw new Error('This roll is too large for the TaleSpire URL handoff.');
-    return url;
-}
-
-function wayBeyond20SendTaleSpire(message, sender, sendResponse) {
+async function wayBeyond20SendTaleSpire(message, sender, sendResponse) {
     const respond = (success, error = null) => sendResponse({success, delivered:success, error, vtt: ['talespire'], request: message});
-    // Never forward sheet state to a URL, or accidentally fall through to Roll20.
-    if (!['roll', 'rendered-roll'].includes(message.action)) { respond(false); return; }
+    if (message.action !== 'rendered-roll') { respond(false); return; }
     // Missing configuration is idle, not a reason to nag on every roll.
     // Preserve the resolved local result without claiming TaleSpire delivery.
     if (!String(settings['talespire-url'] || '').trim()) {
@@ -86,22 +78,23 @@ function wayBeyond20SendTaleSpire(message, sender, sendResponse) {
     try {
         if (!sender.tab || !Number.isInteger(sender.tab.id)) throw new Error('Send TaleSpire rolls from an open D&D Beyond tab.');
         const packet=wayBeyond20TaleSpirePacket(message);
-        const url = wayBeyond20TaleSpireURL(settings['talespire-url'], packet);
-        // External-protocol navigation hands the URL to Windows without replacing
-        // the DDB document. Chrome may ask the player to allow TaleSpireUrlRelay.
-        chrome.tabs.update(sender.tab.id, {url}, () => {
-            const error = chrome.runtime.lastError;
-            if(error){respond(false,String(error.message || error));return;}
-            // Browser protocol acceptance alone does not prove the board received it.
-            wb20TaleSpireAwaitReceipt(packet.id).then(ok=>respond(ok),()=>respond(false));
-        });
+        const connection = wayBeyond20TaleSpirePrefix(settings['talespire-url']);
+        let queued;
+        try {
+            queued = await wb20TaleSpireReturnRequest('/command', {type:'roll-result', connection, packet}, 350);
+        } catch (_) {
+            // Helper stopped or an older helper does not accept roll commands.
+            respond(false);
+            return;
+        }
+        respond(queued?.ok === true && await wb20TaleSpireAwaitReceipt(packet.id));
     } catch (error) { respond(false, String(error.message || error)); }
 }
 
 async function wb20TaleSpireAwaitReceipt(id) {
     // Finite, per-roll checks only: no extra background interval or retry of delivery.
     const deadline=Date.now()+2000;
-    for (let attempt=0;attempt<5 && Date.now()<deadline;attempt++) {
+    for (let attempt=0;attempt<9 && Date.now()<deadline;attempt++) {
         if(attempt)await new Promise(resolve=>setTimeout(resolve,250));
         try {
             const state=await wb20TaleSpireReturnRequest('/receipts',undefined,300);

@@ -53,12 +53,13 @@ class FVTTDisplayer {
                 roll_renderer.handleRollRequest(request)
             });
         });
-        const posted = this._postChatMessage(html, character, whisper, play_sound, attack_rolls, damage_rolls);
+        const rollId = typeof lcSyncVttPublicId === "function" ? lcSyncVttPublicId(request, whisper) : null;
+        const posted = this._postChatMessage(html, character, whisper, play_sound, attack_rolls, damage_rolls, rollId);
         wayBeyond20FvttResolvedDamage(request, damage_rolls);
         return posted;
     }
 
-    _postChatMessage(message, character, whisper, play_sound = false, attack_rolls, damage_rolls) {
+    _postChatMessage(message, character, whisper, play_sound = false, attack_rolls, damage_rolls, rollId = null) {
         const MESSAGE_STYLES = CONST.CHAT_MESSAGE_STYLES || CONST.CHAT_MESSAGE_TYPES || CHAT_MESSAGE_STYLES || CHAT_MESSAGE_TYPES;
         const styleProp = fvtt_isNewer(fvttVersion, "13") ? "style" : "type";
         const data = {
@@ -77,6 +78,7 @@ class FVTTDisplayer {
             data[styleProp] = MESSAGE_STYLES.WHISPER;
         } else {
             data[styleProp] = MESSAGE_STYLES.OOC;
+            if (rollId) data.flags = { world: { lightcorePeerRoll: rollId } };
         }
         if (play_sound)
             data["sound"] = CONFIG.sounds.dice;
@@ -789,6 +791,8 @@ function wayBeyond20FvttStartCombatObserver() {
     for (const hook of ["createCombat", "updateCombat", "deleteCombat",
         "createCombatant", "updateCombatant", "deleteCombatant", "canvasReady"])
         on(hook, wayBeyond20FvttScheduleTurn);
+    if (typeof lcSyncFoundryReceipt === "function")
+        on(fvtt_isNewer(fvttVersion, "13") ? "renderChatMessageHTML" : "renderChatMessage", lcSyncFoundryReceipt);
     on("updateToken", (tokenDoc, changed) => {
         if (wayBeyond20FvttTokenChangeMatters(tokenDoc, changed)) wayBeyond20FvttScheduleTurn();
     });
@@ -883,6 +887,11 @@ registered_events.push(addCustomEventListener("NewSettings", setSettings));
 registered_events.push(addCustomEventListener("UpdateHP", updateHP));
 registered_events.push(addCustomEventListener("UpdateConditions", updateConditions));
 registered_events.push(addCustomEventListener("UpdateEffects", updateEffects));
+registered_events.push(addCustomEventListener("RequestCurrentTurn", () => {
+    if (!wayBeyond20FvttHookIds.length) return;
+    wayBeyond20FvttLastTurnKey = "";
+    wayBeyond20FvttScheduleTurn();
+}));
 // Stop WayBeyond20's own hooks before the listeners are removed on reinjection.
 registered_events.push(addCustomEventListener("disconnect", wayBeyond20FvttStopCombatObserver));
 registered_events.push(addCustomEventListener("disconnect", disconnectAllEvents));

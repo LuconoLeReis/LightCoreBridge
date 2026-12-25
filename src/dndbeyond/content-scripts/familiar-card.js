@@ -48,6 +48,7 @@ function wb20FamiliarCardHTML(c) {
     return '<div class="wb20-familiar-card"><p><strong>'+e(c.name)+'</strong> · '+e(b.name)+' · '+e(c.creatureType || '')+(c.appearance?' · Appearance: '+e(c.appearance):'')+'</p>'+ 
         '<p>'+(c.savedPreview?'HP rolls when summoned':'HP '+e(c.hp ?? '?')+'/'+e(c.maxHP ?? '?'))+' · Base '+e(b.formula)+' (minimum 1) + '+e(c.bonus)+' · '+(c.savedPreview?'Current caster level ':'Caster level at cast ')+e(c.castLevel)+'</p>'+ 
         '<p>AC '+e(b.ac)+' · Speed '+e(b.speed)+' · Initiative '+e(c.initiative ?? 'not rolled')+' · '+e(c.status)+'</p>'+ 
+        (!c.savedPreview?'<p>D&amp;D Beyond Extras: '+(c.nativeExtrasPending?'update pending; use Add or update in D&amp;D Beyond Extras to retry':c.nativeExtra?'linked':'not linked yet')+'</p>':'')+
         '<p>Familiar turn '+e(c.turn || 1)+' · Action '+e(c.action ?? 1)+' · Bonus Action '+e(c.bonusAction ?? 1)+' · Reaction '+e(c.reaction ?? 1)+'</p>'+ 
         '<table><tbody>'+b.abilities.map(([abbr,score,mod,save])=>'<tr><th>'+e(abbr)+'</th><td>'+e(score)+'</td><td>Check '+e(mod)+'</td><td>Save '+e(save ?? mod)+'</td></tr>').join('')+'</tbody></table>'+ 
         '<p>Skills: '+e(b.skills || '--')+'<br>Senses: '+e(b.senses || '--')+'<br>Languages: '+e(b.languages || '--')+'</p>'+ 
@@ -59,7 +60,7 @@ function wb20FamiliarCardHTML(c) {
 async function wb20FamiliarCard() {
     const owner=character,c=wb20Companions(owner)[0];
     if(!c)return wb20ManageSavedFamiliars();
-    const options={close:'Close',profiles:'Saved familiar profiles',manage:'Manage HP, Initiative and familiar turn',initiative:'Roll familiar Initiative',actions:'Familiar actions',
+    const options={close:'Close',...(typeof wb20SyncFamiliarExtras==='function'?{extras:'Add or update in D&D Beyond Extras'}:{}),profiles:'Saved familiar profiles',manage:'Manage HP, Initiative and familiar turn',initiative:'Roll familiar Initiative',actions:'Familiar actions',
         ...(c.status==='present' && c.rules?.senses?{senses:'Share senses (caster Bonus Action)'}:{}),
         ...(c.status==='present' && c.rules?.dismiss?{dismiss:'Dismiss to pocket (caster Magic action)'}:{}),
         ...(c.status==='pocket' && c.rules?.returnRange?{return:'Return from pocket (caster Magic action)'}:{}),
@@ -71,8 +72,13 @@ async function wb20FamiliarCard() {
     const e=wb20FeatureEscape;
     const form=await wb20FeatureForm('Companion: '+c.name,wb20FamiliarCardHTML(c)+'<label>Control<select name="companion-control">'+
         Object.entries(options).map(([key,value])=>'<option value="'+e(key)+'">'+e(value)+'</option>').join('')+'</select></label>','Use selected control','Close');
-    if(!form || owner!==character || wb20Companions(owner)[0]?.revision!==c.revision)return false;
+    if(!form)return false;
+    if(owner!==character || wb20Companions(owner)[0]?.revision!==c.revision){
+        console.info('LightCore familiar card: selection became stale');
+        alertify.warning('The familiar changed while its card was open. Reopen the card to use its current controls.');return false;
+    }
     const choice=form.find('[name="companion-control"]').val();if(!Object.hasOwn(options,choice) || choice==='close')return false;
+    if(choice==='extras')return wb20SyncFamiliarExtras(owner,c.castId);
     if(choice==='profiles')return wb20ManageSavedFamiliars();
     if(choice==='manage')return wb20ManageFamiliar();
     if(choice==='actions')return wb20FamiliarActionMenu();

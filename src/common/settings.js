@@ -407,7 +407,7 @@ const options_list = {
 
     "talespire-url": {
         "title": "TaleSpire connection",
-        "description": "Paste the LightCore Bridge Symbiote connection once. It stays the same when you change boards. Automatic uses the available connection; you can also select TaleSpire as the destination. LightCore resolves the dice once and sends the same results; accept Chrome's TaleSpireUrlRelay prompt. The separate LightCore local return helper adds mini linking, turn following, targeting and distance. Native mini HP is not changed.",
+        "description": "Paste the LightCore Bridge Symbiote connection once. It stays the same when you change boards. Automatic uses the available connection; you can also select TaleSpire as the destination. Open TaleSpire and a board yourself. The local helper delivers completed rolls to the running companion and adds mini linking, turn following, targeting and distance. Rolling does not launch TaleSpire. Native mini HP is not changed.",
         "type": "string",
         "default": ""
     },
@@ -1045,6 +1045,12 @@ const character_settings = {
         "type": "bool",
         "default": true
     },
+    "waybeyond20-all-actions": {
+        "title": "Sheet: All Spells and Actions",
+        "description": "Optional per-character layout: automatically list each available spell once alongside your talents and standard actions such as Dash, Disengage and Grapple. Choose the casting level or free use and see current slot counts when casting. Turn off to return to category-based spell shortcuts.",
+        "type": "bool",
+        "default": false
+    },
     "waybeyond20-action-list-sort": {
         "type": "string",
         "default": "economy",
@@ -1215,7 +1221,8 @@ const WAYBEYOND20_CHARACTER_HELPER_SETTINGS = [
     "waybeyond20-feature-controls",
     "waybeyond20-feature-on-hit",
     "musician-rest-reminder",
-    "waybeyond20-combined-actions"
+    "waybeyond20-combined-actions",
+    "waybeyond20-all-actions"
 ];
 
 

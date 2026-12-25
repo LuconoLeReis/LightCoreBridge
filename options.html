@@ -16,6 +16,7 @@
     <span class="wb20-settings-save-note">Changes save automatically</span>
   </header>
   <main>
+    <p><a href="heliana.html" target="_blank" rel="noopener">Heliana’s harvesting and crafting</a></p>
     <div class="save">
     <button id="save" class="btn">Save</button>
     <button id="display-current-settings" class="btn">Display All Current Settings</button>
@@ -46,6 +47,27 @@
       </div>
       <p class="debug-log-note">Find <strong>Debug Log</strong> with Search settings or under Support and backup. The log is stored locally until cleared.</p>
       <textarea id="debug-log" readonly></textarea>
+    </section>
+    <section id="lc-sync-panel" class="settings-report-panel" hidden>
+      <h2>Discord session rolls</h2>
+      <p>Link one D&amp;D Beyond sheet to a LightCore session to share public rolls with players in that session. Their rolls appear on your linked sheet. Private rolls stay in their usual destinations.</p>
+      <p id="lc-sync-open-page" hidden><a href="options.html#lc-sync-panel" target="_blank" rel="noopener">Open session settings in a tab</a></p>
+      <div id="lc-sync-controls" hidden>
+        <p id="lc-sync-state" role="status"></p>
+        <p><label>LightCore session service <input id="lc-sync-url" type="url" placeholder="https://"></label>
+          <button id="lc-sync-connect" type="button">Sign in with Discord</button>
+          <button id="lc-sync-disconnect" type="button" hidden>Disconnect session</button></p>
+        <div id="lc-sync-session-row" hidden>
+          <p><label>Invite code <input id="lc-sync-invite" type="password" maxlength="64" autocomplete="off"></label>
+            <button id="lc-sync-join" type="button">Join session</button></p>
+          <p><label>Session <select id="lc-sync-session"></select></label>
+            <label>Character in this session <select id="lc-sync-actor"></select></label>
+            <label>D&amp;D Beyond sheet ID <input id="lc-sync-character" inputmode="numeric" maxlength="20"></label>
+            <button id="lc-sync-select" type="button">Link sheet</button></p>
+          <p>The sheet ID is the number at the end of your D&amp;D Beyond character URL.</p>
+        </div>
+        <p id="lc-sync-message" role="status"></p>
+      </div>
     </section>
   </main>
   <script src="libs/jquery-3.4.1.min.js" charset="UTF-8"></script>

@@ -579,7 +579,7 @@ class DigitalDiceManager {
         this._clearPendingTimeout(pending);
 
         if (error) {
-            if (roll.gameLog) {
+            if (roll.gameLog && !roll.gameLog.initiative) {
                 try { sendCustomEvent("MBCancelCorrelatedRoll", [roll.gameLog.id]); } catch (_) {}
             }
             rejecter(error);

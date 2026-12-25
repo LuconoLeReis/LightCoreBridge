@@ -555,6 +555,8 @@ function wayBeyond20ReadTurnOrderTargets(order) {
 let wayBeyond20LastTurnOrderKey = "";
 
 function wayBeyond20ReadCurrentTurn() {
+    if (typeof Campaign === "undefined" || typeof Campaign?.activePage !== "function" ||
+        typeof Campaign.get !== "function") return null;
     try {
         // Roll20 creates Campaign before it has loaded the saved initiative order.
         // An empty value during that interval is unknown, not an ended battle.
@@ -570,6 +572,10 @@ function wayBeyond20ReadCurrentTurn() {
         const order = raw ? JSON.parse(raw) : [];
         if (!Array.isArray(order)) return null;
         if (order.length === 0) return { active: false, targets: [] };
+        // Roll20 keeps the old order after the GM closes the turn tracker, and
+        // sets initiativepage to false. A closed tracker is not a battle.
+        const trackerPage = Campaign.get("initiativepage");
+        if (trackerPage === false || trackerPage === "false" || trackerPage === "") return { active: false, targets: [] };
         const current = order[0] || {};
         const orderKey = JSON.stringify(order.map(entry => ({
             id: entry && entry.id ? String(entry.id) : "",
@@ -623,6 +629,13 @@ function wayBeyond20PollCurrentTurn() {
 
 var wayBeyond20TurnOrderMonitorId = 0;
 
+function wayBeyond20RestateCurrentTurn() {
+    // Only the window that owns the poller answers.
+    if (!wayBeyond20TurnOrderMonitorId) return;
+    wayBeyond20LastTurnOrderKey = "";
+    wayBeyond20PollCurrentTurn();
+}
+
 function wayBeyond20StopTurnOrderMonitor() {
     if (!wayBeyond20TurnOrderMonitorId) return;
     clearInterval(wayBeyond20TurnOrderMonitorId);
@@ -633,7 +646,7 @@ function wayBeyond20StartTurnOrderMonitor() {
     // WayBeyond20 owns this poller. Keep it to one instance and do not run it in
     // Roll20 popout windows; only the main editor needs to publish turn state.
     wayBeyond20StopTurnOrderMonitor();
-    if (window.location && /\/editor\/popout(?:\/|$)/i.test(window.location.pathname || "")) return;
+    if (!isRoll20EditorUrl(window.location?.href)) return;
     wayBeyond20PollCurrentTurn();
     wayBeyond20TurnOrderMonitorId = setInterval(wayBeyond20PollCurrentTurn, 1000);
 }
@@ -672,6 +685,7 @@ registered_events.push(addCustomEventListener("SyncCoreStats", core => {
 }));
 registered_events.push(addCustomEventListener("CombatTracker", updateCombatTracker));
 registered_events.push(addCustomEventListener("BindSelectedToken", wayBeyond20BindSelectedToken));
+registered_events.push(addCustomEventListener("RequestCurrentTurn", wayBeyond20RestateCurrentTurn));
 // Stop WayBeyond20's own turn poller before Beyond20 removes the registered
 // page listeners during its normal disconnect/reinjection cycle.
 registered_events.push(addCustomEventListener("disconnect", wayBeyond20StopTurnOrderMonitor));

@@ -12,6 +12,8 @@ function sheet() {
         wayBeyond20TurnTrackerStateEquals:(a,b)=>JSON.stringify(a)===JSON.stringify(b)});
     vm.runInContext(fs.readFileSync(path.join(root,'src/dndbeyond/content-scripts/talespire.js'),'utf8'),c);
     vm.runInContext(fs.readFileSync(path.join(root,'src/dndbeyond/content-scripts/my-target.js'),'utf8'),c);
+    vm.runInContext(require('./combat-source')(),c);
+    vm.runInContext('function wayBeyond20GetTurnTrackerState(){return wb20TSGetState();}',c);
     return {c,store,writes:()=>writes};
 }
 (async()=>{

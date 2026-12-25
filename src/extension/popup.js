@@ -395,8 +395,8 @@ function populateCharacter(response) {
             // Load character specific setttings after global settings in case
             // an option (like discord-target) needs the global variable `settings`
             // to be pre-populated
-            // Helper switches default on; fill them if the sheet has not loaded
-            // its stored settings yet so a later save cannot write them off.
+            // Fill each declared default while stored settings are loading.
+            // Optional layouts stay off; ordinary helpers retain their defaults.
             const characterSettings = Object.assign({}, response.settings);
             for (const helper of WAYBEYOND20_CHARACTER_HELPER_SETTINGS) {
                 if (characterSettings[helper] === undefined)

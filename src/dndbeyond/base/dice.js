@@ -295,7 +295,9 @@ class DNDBDisplayer {
             if (!outcome.ok || outcome.response?.error || outcome.response?.delivered!==true) {
                 showLocal();
             } else {
-                receipt?.discard?.();
+                // VTT delivery confirms the roll, not the presence of a
+                // usable control there. Keep the original damage continuation.
+                if (!receipt?.showDamageControl?.()) receipt?.discard?.();
                 finish(false);
             }
         } catch (error) {
@@ -346,9 +348,11 @@ class DNDBRoller {
                 await digital.roll();
             } catch (err) {
                 console.warn("DNDBRoller: digital dice failed, falling back to native roll", err);
-                if (gameLog) {
+                if (gameLog && !initiative) {
                     try { sendCustomEvent("MBCancelCorrelatedRoll", [gameLog.id]); } catch (_) {}
                 }
+                // Initiative keeps its owned correlation: the accepted local fallback
+                // must replace the pending native die with the full final modifier.
                 request['waybeyond20-digital-dice-fallback']=true;
                 await Promise.all(rolls.map(roll => roll.roll()))
             }

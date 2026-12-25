@@ -22,7 +22,11 @@ function fn(name){
                 knownTargets:[{tokenId:'enemy',name:'Zombie',initiative:'13'},
                     {tokenId:'self',name:'Hero',initiative:'10.17'}]};
             var saved={'waybeyond20-roll20-token-id':'old','waybeyond20-roll20-token-ids':['old','other']};
-            var writes=[],notices=[],refreshes=0;
+            var writes=[],notices=[],refreshes=0,destinations=[],notifications=[];
+            var settings={'vtt-tab':{id:123,title:'Test world only',vtt:'fvtt'}};
+            async function mergeSettings(patch,done){destinations.push(patch);done({...settings,...patch});}
+            function updateSettings(value){settings=value;}
+            function wayBeyond20SendRuntimeMessage(message){notifications.push(message);return Promise.resolve({ok:true});}
             var key_modifiers={super_disadvantage:false,super_advantage:true};
             var character={_name:'Hero',getSetting:(key,fallback)=>saved[key]??fallback,
                 mergeCharacterSettings(data,callback){writes.push(data);Object.assign(saved,data);callback();}};
@@ -39,11 +43,21 @@ function fn(name){
                 }
             })}};
             ${fn('wayBeyond20ChooseRoll20Token')}
+            ${fn('wayBeyond20BuildSheetDestination')}
             ${fn('wayBeyond20InjectCombatMenuAction')}
             wayBeyond20InjectCombatMenuAction();wayBeyond20InjectCombatMenuAction();
         `});
         const link=page.getByRole('button',{name:'Link My Token',exact:true});
         assert.equal(await link.count(),1);
+        const destination=page.getByRole('combobox',{name:'Send rolls to'});
+        assert.equal(await destination.inputValue(),'specific');
+        assert.equal(await destination.locator('option:checked').innerText(),'Test world only (current)');
+        await destination.selectOption('dndbeyond');
+        await page.waitForFunction(()=>notifications.length===1);
+        assert.deepEqual(await page.evaluate(()=>destinations),[{'vtt-tab':{id:0,title:null,vtt:'dndbeyond'}}]);
+        await destination.selectOption('roll20');
+        await page.waitForFunction(()=>notifications.length===2);
+        assert.deepEqual(await page.evaluate(()=>settings['vtt-tab']),{id:0,title:null,vtt:'roll20'});
         const buttons=page.locator('.wb20-hotkeys-grid > button');
         assert.deepEqual(await buttons.allTextContents(),['Link My Token','Combat Window','Use Super Disadvantage','Use Super Advantage']);
         assert.equal(await buttons.nth(3).getAttribute('aria-pressed'),'true');

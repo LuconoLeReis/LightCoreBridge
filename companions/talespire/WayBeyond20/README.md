@@ -1,9 +1,15 @@
+## Companion 1.1.6: open TaleSpire yourself
+
+Update both the companion and the local helper for browser roll delivery. Keep your installed local-config.js pairing key.
+
+## Companion 1.1.5: decimal Initiative
+
+Initiative totals with decimal tiebreakers are posted exactly in board chat, or GM chat for a private roll. Integer results keep their native dice display. No second roll is made and no bonus is removed. Update the companion files while preserving your installed local-config.js pairing key.
+
 # LightCore Bridge for TaleSpire
 
 This small official-API Symbiote receives LightCore's already-resolved results.
-It does not roll a second time or require BepInEx/DLL mods. Roll output needs
-no helper. The optional board-return connection uses a separate LightCore-owned
-loopback helper, not an Internet server.
+It shows the completed roll and uses a LightCore loopback helper on your computer. Open TaleSpire and a board before sending there. The browser never opens the game while rolling.
 Supported die faces and modifiers are included in the native result breakdown,
 not just the final total. LightCore remains the authority for all calculations.
 This is result presentation, not a new physics roll in the TaleSpire tray.
@@ -13,12 +19,11 @@ This is result presentation, not a new physics roll in the TaleSpire tray.
    directly inside it. Open **LightCore Bridge** in the Symbiotes panel.
 3. Load a test board. Click **Copy connection** in the Symbiote.
 4. In the browser extension's settings, paste into **TaleSpire connection**
-   and select **TaleSpire** under the roll destination. Refresh the DDB tab.
-5. Roll from the usual LightCore control. If Chrome asks, allow **TaleSpireUrlRelay**.
-   The completed result appears in TaleSpire; DDB retains its result too.
+   and select **Automatic** under the roll destination to reach all available VTTs. Refresh the DDB tab.
+5. Start the matching local helper and open the companion. Roll from the usual LightCore control.
 
 Each player who sends rolls installs the Symbiote on their own TaleSpire client.
-Ryan does not need a server or access to players' computers. The test button
+The GM does not need a server or access to players' computers. The test button
 posts a clearly labeled fixed diagnostic value, not a random dice roll.
 
 Public results use TaleSpire's native result UI, which identifies them as
@@ -46,9 +51,7 @@ TaleSpire dice animation. The helper is an early local candidate, not yet a
 standalone table-ready installer. Its generated local-config.js contains a
 pairing key: do not share the installed folder; distribute the clean ZIP.
 LightCore remains responsible for its existing follow-ups and resource accounting.
-A browser URL handoff cannot confirm game receipt; the Symbiote's Recent
-handoffs panel confirms what the game received. If a handoff fails, do not
-repeat the original attack just to resend it. There is no automatic retry.
+The companion's Recent handoffs panel shows received results. A roll expires if the open companion does not collect it promptly.
 
 Official documentation: https://symbiote-docs.talespire.com/
 

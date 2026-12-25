@@ -103,7 +103,7 @@ const payload=(d8=[8],d6=[6,2])=>({rolls:[{diceNotation:{set:[
    wayBeyond20ScheduleActiveEffectBadgeRefresh(){},wayBeyond20CharacterDebug(){},wayBeyond20NormalizeNameForTokenMatch:v=>String(v).toLowerCase(),
    wayBeyond20BuildTurnResourceDefaults:()=>({action:1,bonusAction:1,reaction:1,movement:30,maxAction:1,maxBonusAction:1,maxReaction:1,maxMovement:30,maxHasteAction:0,hasteAction:0}),
    wayBeyond20ParseInteger:v=>Number.isFinite(Number(v))?Math.trunc(Number(v)):null});
-  vm.runInContext(['wayBeyond20HasActiveCombatState','wayBeyond20NormalizeTurnTrackerState','wayBeyond20StartCombat','wayBeyond20StartNewTurn','wayBeyond20EndCombat','wayBeyond20ResetTurnResourcesFromRoll20'].map(n=>fn(n)).join('\n'),c);
+  vm.runInContext(require('./combat-source')(),c);vm.runInContext(['wayBeyond20HasActiveCombatState','wayBeyond20NormalizeTurnTrackerState','wayBeyond20StartCombat','wayBeyond20StartNewTurn','wayBeyond20EndCombat','wayBeyond20ResetTurnResourcesFromRoll20'].map(n=>fn(n)).join('\n'),c);
   c.wayBeyond20StartNewTurn();assert.equal(state.combatSource,'Manual Combat','New Turn itself takes over a stale external combat');
   assert.equal(state.currentRoll20Turn,null,'New Turn removes stale opponent identity');assert.equal(state.localTurnNumber,5);
   c.wayBeyond20StartCombat('Manual Combat',true);assert.equal(state.currentRoll20Turn,null,'fresh manual combat drops stale VTT turn');

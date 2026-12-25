@@ -26,7 +26,7 @@ function candidate(options) {
 }
 function withTarget(c) {
     vm.runInContext(read('src/dndbeyond/content-scripts/my-target.js')+'\n'+
-        ['wayBeyond20GetTurnTrackerState','wayBeyond20TurnTrackerStateEquals','wayBeyond20SetTurnTrackerState'].map(fn).join('\n'),c);
+        require('./combat-source')()+['wayBeyond20GetTurnTrackerState','wayBeyond20TurnTrackerStateEquals','wayBeyond20SetTurnTrackerState'].map(fn).join('\n'),c);
     c.settings={'vtt-tab':{vtt:'roll20'}};
     c.values['waybeyond20-turn-state']={inCombat:true,combatSource:'Roll20',combatStartedAt:10,selectedTargetKey:'A',
         knownTargets:[{tokenId:'A',name:'Zombie A'},{tokenId:'B',name:'Zombie B'}],targetRecords:{A:{observations:[],damage:[]}}};
@@ -104,6 +104,14 @@ async function test(name, run) { await run(); console.log('PASS', name); }
         assert.equal(count(c,'thp:5'),1);
         assert.ok(c.lastBase['waybeyond20-attack-continuation'].id.startsWith('workflow-'));
         assert.equal(await c.wayBeyond20ContinueAttackDamage(c.lastBase['waybeyond20-attack-continuation'].id),true);
+        assert.equal(count(c,'send:damage'),1);
+    });
+    await test('a failed target note does not stop confirmed damage', async () => {
+        const c = withTarget(candidate({smites:false}));
+        c.wb20TargetObserveAttack = () => { throw Error('fixture target storage error'); };
+        const op = c.wb20CreateCharacterAttackWorkflow('attack','',c.attack(),'test:optional-target');
+        assert.equal(await op.run(),true);
+        assert.equal(op.context.observationStatus,'failed');
         assert.equal(count(c,'send:damage'),1);
     });
     await test('changing characters rejects pending work rather than awarding the new character', async () => {

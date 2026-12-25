@@ -39,6 +39,12 @@ async function sendRollWithCharacter(rollType, fallback, args) {
         const result = await wayBeyond20DispatchRollWithCharacter(rollType, fallback, args, {
             limitedUseRequest, smiteRequest, nobleGenieRider, intrusionRequest, afterDispatchCommits
         });
+        // Native Extras can open UI and wait for the player. All resource locks and
+        // native payments have settled before this optional presentation step starts.
+        if(result===true && typeof wb20CompleteFamiliarExtras==='function') {
+            try {await wb20CompleteFamiliarExtras(args);}
+            catch(error){console.warn('LightCore: familiar Extras update failed',error);alertify.warning('The familiar was summoned, but Extras could not be updated. Retry from its companion card; do not cast again.');}
+        }
         if (result === true && args["waybeyond20-elemental-after-cast"] &&
             typeof wayBeyond20AfterDivineSmite === "function") {
             delete args["waybeyond20-elemental-after-cast"];
@@ -1845,7 +1851,7 @@ function wayBeyond20RefreshCombinedActions() {
             else element.style.removeProperty("--wb20-list-order");
         }
     };
-    const enabled = character && character.getSetting("waybeyond20-combined-actions", true);
+    const enabled = character && (character.getSetting("waybeyond20-combined-actions", true) || character.getSetting("waybeyond20-all-actions", false));
     if (enabled) {
         const roots = new Set(Array.from(document.querySelectorAll(groupSelector)).map(group => group.parentElement));
         for (const root of roots) {
@@ -2072,6 +2078,9 @@ function wayBeyond20RefreshCombinedActions() {
             wb20MarkDuplicateWeapons(rows);
             for (const [index, entry] of rows.entries()) {
                 mark(entry.row, "row", index);
+                const duplicateSpell = typeof wb20QuickDuplicateSpell === 'function' && wb20QuickDuplicateSpell(entry);
+                if (entry.row.hasAttribute('data-wb20-duplicate-spell') !== duplicateSpell)
+                    entry.row.toggleAttribute('data-wb20-duplicate-spell', duplicateSpell);
                 const petHidden = petSelection.size > 0 && !(entry.pet && petSelection.has(entry.pet.id));
                 if (entry.row.hasAttribute("data-wb20-pet-hidden") !== petHidden)
                     entry.row.toggleAttribute("data-wb20-pet-hidden", petHidden);
@@ -2114,6 +2123,7 @@ function wayBeyond20RefreshCombinedActions() {
         element.removeAttribute("data-wb20-pet");
         element.removeAttribute("data-wb20-pet-only");
         element.removeAttribute("data-wb20-duplicate-weapon");
+        element.removeAttribute("data-wb20-duplicate-spell");
         element.removeAttribute("data-wb20-action-cost");
         element.style.removeProperty("--wb20-list-order");
         for (const link of element.querySelectorAll(".wb20-linked-feature")) link.remove();
@@ -4357,7 +4367,37 @@ function wayBeyond20ApplyActiveEffectMechanics(effects) {
 }
 
 
+// A saved record is not proof of a battle. Combat counts as active only when it
+// started after this page loaded, the player resumed it, or the tabletop has
+// confirmed it to this page. Anything older stays saved but inactive.
+var wb20CombatPageStart = Date.now();
+var wb20ConfirmedCombats = new Set();
+
+function wb20CombatRecordKey(state) {
+    return `${character?._id ?? ""}|${Number(state?.combatStartedAt) || 0}`;
+}
+
+function wb20ConfirmCombat(state) {
+    if (state?.inCombat === true) wb20ConfirmedCombats.add(wb20CombatRecordKey(state));
+}
+
+function wb20CombatIsConfirmed(state) {
+    return Number(state?.combatStartedAt) >= wb20CombatPageStart || wb20ConfirmedCombats.has(wb20CombatRecordKey(state));
+}
+
+// The unfinished encounter left by an earlier page, or null.
+function wb20SavedCombat() {
+    const state = wb20ReadStoredTurnState();
+    if (!String(state.combatSource || "").trim() || !(Number(state.combatStartedAt) > 0)) return null;
+    return wb20CombatIsConfirmed(state) ? null : state;
+}
+
 function wayBeyond20GetTurnTrackerState() {
+    const state = wb20ReadStoredTurnState();
+    return state.inCombat === true && !wb20CombatIsConfirmed(state) ? { ...state, inCombat: false } : state;
+}
+
+function wb20ReadStoredTurnState() {
     if (!character) return {};
     if (typeof wb20TSSelected === 'function' && wb20TSSelected()) return wb20TSGetState();
     const key = typeof settings !== "undefined" && settings["vtt-tab"]?.vtt === "fvtt"
@@ -4376,6 +4416,7 @@ function wayBeyond20TurnTrackerStateEquals(a, b) {
 
 function wayBeyond20SetTurnTrackerState(state, callback = null) {
     if (!character) return;
+    wb20ConfirmCombat(state);
     if (typeof wb20TSSelected === 'function' && wb20TSSelected()) return wb20TSSetState(state,callback);
     const nextState = state || {};
     const currentState = wayBeyond20GetTurnTrackerState();
@@ -4722,6 +4763,7 @@ function wayBeyond20SpendAttackAction(options = {}) {
 function wayBeyond20AttackActivationTurnKey() {
     const state = wayBeyond20GetTurnTrackerState();
     if (!wayBeyond20HasActiveCombatState(state)) return null;
+    if (state.turnSerial) return wb20TurnUseKey(state);
     return JSON.stringify([state.combatSource, state.combatStartedAt,
         state.localTurnNumber, state.currentRoll20Turn?.turnKey]);
 }
@@ -5227,6 +5269,7 @@ function wayBeyond20StartCombat(source = "D&D Beyond", reset = true, initiativeT
     state.combatStartedAt = reset || !previous.inCombat
         ? Math.max(Date.now(),Number(previous.combatStartedAt || 0)+1) : state.combatStartedAt || Date.now();
     if (reset || !previous.inCombat) {
+        delete state.turnEconomyBackup;
         state.localTurnNumber = 1;
         if (Number.isFinite(initiativeTotal)) state.initiativeTotal = initiativeTotal;
         else delete state.initiativeTotal;
@@ -5245,13 +5288,12 @@ function wayBeyond20StartNewTurn() {
     const activeEffects = wayBeyond20GetTrackedSpellEffects();
     const current = wayBeyond20GetTurnTrackerState();
     if (!wayBeyond20HasActiveCombatState(current)) return;
-    const state = wayBeyond20NormalizeTurnTrackerState(current, activeEffects, { reset: true });
+    const state = wb20ApplyTurnEconomy(current, activeEffects, { isOwn: true, manual: true });
     state.inCombat = true;
     // This button is the player's manual declaration of a new turn, not an
     // instruction to a VTT. A saved opponent's turn cannot veto that action.
     state.combatSource = ["Roll20","Foundry","TaleSpire"].includes(current.combatSource) ? "Manual Combat" : current.combatSource || "D&D Beyond";
     state.combatStartedAt = current.combatStartedAt || Date.now();
-    state.localTurnNumber = Math.max(1, parseInt(current.localTurnNumber || 1)) + 1;
     state.currentRoll20Turn = null;
     state.lastRoll20TurnKey = "";
     state.knownTargets = current.knownTargets || [];
@@ -5269,6 +5311,7 @@ function wayBeyond20EndCombat(restoreResources = false) {
             state.lastRoll20TurnKey || "";
     }
     state.inCombat = false;
+    delete state.turnEconomyBackup;
     state.combatSource = "";
     state.combatStartedAt = null;
     delete state.initiativeTotal;
@@ -5287,7 +5330,48 @@ function wayBeyond20OpenCombatWindow() {
         wayBeyond20InjectTurnResourceTracker();
         return;
     }
+    if (wb20SavedCombat()) return wb20OfferSavedCombat();
     wayBeyond20StartCombat("Manual Combat", true);
+}
+
+function wb20ResumeSavedCombat() {
+    const saved = wb20SavedCombat();
+    if (!saved) return false;
+    const state = { ...saved, inCombat: true, localTurnNumber: Math.max(1, Number(saved.localTurnNumber) || 1) };
+    if (["Roll20", "Foundry", "TaleSpire"].includes(saved.combatSource)) {
+        // The player vouches for the encounter, not for whose turn the tabletop shows.
+        state.combatSource = "Manual Combat";
+        state.currentRoll20Turn = null;
+        state.lastRoll20TurnKey = "";
+    }
+    wayBeyond20SetTurnTrackerState(state, wayBeyond20ScheduleActiveEffectBadgeRefresh);
+    return true;
+}
+
+async function wb20OfferSavedCombat() {
+    const owner = character, saved = wb20SavedCombat();
+    const form = $("<form>").append(
+        $("<p>").text(`A combat from an earlier session is saved (${saved.combatSource}, turn ${Math.max(1, Number(saved.localTurnNumber) || 1)}). It is not active.`),
+        $("<label>").css("display", "block").append($("<input>").attr({ type: "radio", name: "wb20-saved-combat", value: "resume", checked: "checked" }), " Resume it"),
+        $("<label>").css("display", "block").append($("<input>").attr({ type: "radio", name: "wb20-saved-combat", value: "new" }), " Start a new combat"));
+    const result = await wayBeyond20Prompt("Combat Window", form[0].outerHTML, "Continue", "Cancel");
+    if (!result || character !== owner) return;
+    // The tabletop may have confirmed a battle while the question was open.
+    if (wayBeyond20HasActiveCombatState(wayBeyond20GetTurnTrackerState())) return;
+    if (result.find("input[name='wb20-saved-combat']:checked").val() === "new") wayBeyond20StartCombat("Manual Combat", true);
+    else wb20ResumeSavedCombat();
+}
+
+// Tabletops report changes only, so a newly opened sheet asks once for the
+// current turn. No answer means no confirmed combat.
+var wb20LiveTurnRequested = "";
+function wb20RequestLiveTurn() {
+    if (!character?._id || !character._settings) return;
+    const vtt = settings?.["vtt-tab"]?.vtt || "auto";
+    const key = `${character._id}|${vtt}`;
+    if (vtt === "talespire" || wb20LiveTurnRequested === key) return;
+    wb20LiveTurnRequested = key;
+    wayBeyond20SendRuntimeMessage({ action: "waybeyond20-turn-request" });
 }
 
 function wayBeyond20InjectCombatMenuAction(popup = $(".beyond20-hotkeys-list").first()) {
@@ -5308,6 +5392,43 @@ function wayBeyond20InjectCombatMenuAction(popup = $(".beyond20-hotkeys-list").f
             .attr({"data-modifier": modifier, "aria-pressed": String(key_modifiers[modifier])}).text(name));
     }
     list.before(grid);
+    list.before(wayBeyond20BuildSheetDestination());
+}
+
+function wayBeyond20BuildSheetDestination() {
+    const wrap = $("<label>").addClass("wb20-sheet-destination").text("Send rolls to");
+    const select = $("<select>").attr("aria-label", "Send rolls to");
+    const routes = new Map([["automatic", "Automatic"], ["dndbeyond", "D&D Beyond (no VTT)"],
+        ["roll20", "Only Roll20 Tabs"], ["fvtt", "Only Foundry VTT Tabs"], ["talespire", "TaleSpire"]]);
+    const current = settings["vtt-tab"];
+    for (const [id, name] of routes) select.append($("<option>").val(id).text(name));
+    if (current?.title != null) {
+        select.append($("<option>").val("specific").text(current.title + " (current)").prop("disabled", true));
+        select.val("specific");
+    } else {
+        select.val(current ? current.vtt || "roll20" : "automatic");
+    }
+    select.on("change", async () => {
+        const choice = select.val();
+        if (!routes.has(choice)) return;
+        select.prop("disabled", true);
+        try {
+            const destination = choice === "automatic" ? null : {id: 0, title: null, vtt: choice};
+            let saved = false;
+            await mergeSettings({"vtt-tab": destination}, merged => {
+                saved = true;
+                updateSettings(merged);
+                wayBeyond20SendRuntimeMessage({action: "settings", type: "general", settings: merged});
+            });
+            if (!saved) throw new Error("Settings could not be saved.");
+        } catch (_) {
+            select.val(current?.title != null ? "specific" : current ? current.vtt || "roll20" : "automatic");
+            alertify.warning("LightCore could not save the roll destination.");
+        } finally {
+            select.prop("disabled", false);
+        }
+    });
+    return wrap.append(select);
 }
 
 async function wayBeyond20ChooseRoll20Token() {
@@ -5471,6 +5592,7 @@ function wayBeyond20InjectTurnResourceTracker(effects) {
         return;
     }
 
+    wb20RequestLiveTurn();
     const activeEffects = Array.isArray(effects) ? effects : wayBeyond20GetTrackedSpellEffects();
     const savedState = wayBeyond20GetTurnTrackerState();
     const state = wayBeyond20NormalizeTurnTrackerState(savedState, activeEffects);
@@ -7562,8 +7684,8 @@ function wayBeyond20NativeSpellIdentity(row) {
     if (!label) return null;
     const source = row.querySelector(".ct-spells-spell__meta,.ddbc-spells-spell__meta");
     return {
-        name: label.textContent.trim(),
-        source: source ? source.textContent.trim() : "",
+        name: typeof wb20SpellDisplayName === 'function' ? wb20SpellDisplayName(row) : label.textContent.trim(),
+        source: row.querySelector('.ct-spells-spell__meta [class*="styles_itemName"],.ddbc-spells-spell__meta [class*="styles_itemName"]')?.textContent.trim() || (source ? source.textContent.trim() : ""),
         level: wayBeyond20SpellRowLevel(row),
         label
     };
@@ -7576,7 +7698,7 @@ function wayBeyond20NativeSpellPaneMatches(identity) {
     const header = pane.querySelector(".ct-sidebar__header");
     const source = header && header.querySelector(".ct-sidebar__header-parent, :scope > div:not(.ct-sidebar__header-primary)");
     const level = pane.querySelector(".ct-spell-caster__casting-level-current");
-    return !!name && name.textContent.trim() === identity.name &&
+    return !!name && (typeof wb20SpellDisplayName === 'function' ? wb20SpellDisplayName(pane) : name.textContent.trim()) === identity.name &&
         (!identity.source || !!source && source.textContent.trim() === identity.source) &&
         (identity.level === 0
             ? Array.from(pane.querySelectorAll(".ct-spell-detail__level-school-item"))
@@ -7653,6 +7775,12 @@ function wayBeyond20InstallNativeSpellCasting() {
         if (!event.isTrusted && button.hasAttribute("data-waybeyond20-resource-replay")) return;
         const familiarPaneButton=button.closest(".ct-spell-pane .ct-spell-caster__casting-action,.ct-spell-pane .ddbc-spell-caster__casting-action");
         const paneSpell=document.querySelector(".ct-sidebar__heading .ct-spell-name,.ct-sidebar__heading .ddbc-spell-name,.ct-sidebar__heading span[class*='styles_spellName']");
+        if(familiarPaneButton && typeof wb20MissilePane==='function' && wb20MissilePane()) {
+            event.preventDefault();event.stopImmediatePropagation();
+            if(wayBeyond20NativeCastPending)return;
+            wayBeyond20NativeCastPending=true;
+            execute('ct-spell-pane').catch(console.warn).finally(()=>{wayBeyond20NativeCastPending=false;});return;
+        }
         if(familiarPaneButton && /^Find Familiar$/i.test(paneSpell?.textContent.trim() || "") && typeof wb20PickFamiliarForm==='function') {
             event.preventDefault();event.stopImmediatePropagation();
             if(wayBeyond20NativeCastPending)return;
@@ -7662,7 +7790,9 @@ function wayBeyond20InstallNativeSpellCasting() {
         const row = button.closest(".ct-spells-spell,.ddbc-spells-spell");
         if (!row || !button.closest(".ct-spells-spell__action,.ddbc-spells-spell__action")) return;
         const action = button.textContent.trim().toLowerCase();
-        if (!["cast", "use"].includes(action) || !wayBeyond20NativeSpellIdentity(row)) return;
+        const identity=wayBeyond20NativeSpellIdentity(row);
+        const nativeResourceAction=/(?:cast|use)$/.test(action) || /\d+\s*c$/.test(action);
+        if (!nativeResourceAction || !identity) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         if (wayBeyond20NativeCastPending) return; // One cast, not two on a double-click.
@@ -9941,14 +10071,15 @@ function wayBeyond20SpellIconCastCommit(level, castas, name) {
 async function rollSpell(force_display = false, force_to_hit_only = false, force_damages_only = false, nativeCast = null, force_roll_mode = null, attack_context = null) {
     const properties = propertyListToDict($(".ct-spell-pane .ct-spell-detail [role=list] > div"));
     //console.log("Properties are : " + String(properties));
-    const spell_source = $(".ct-sidebar__header-parent").text() || $(".ct-sidebar__header > div").text();
+    const spell_source = typeof wb20SpellSource === 'function' ? wb20SpellSource(document.querySelector('.ct-spell-pane')) :
+        ($(".ct-sidebar__header-parent").text() || $(".ct-sidebar__header > div").first().text());
     const spell_full_name = $(".ct-sidebar__heading .ct-spell-name,.ct-sidebar__heading .ddbc-spell-name, .ct-sidebar__heading span[class*='styles_spellName']").text();
     const spell_name = $(".ct-sidebar__heading .ct-spell-name,.ct-sidebar__heading .ddbc-spell-name, .ct-sidebar__heading span[class*='styles_spellName']")[0].firstChild.textContent;
     const description = descriptionToString(`.ct-spell-pane .ct-spell-detail__description, .ct-spell-pane div[class*='styles_description']`);
     const damage_modifiers = $(".ct-spell-pane .ct-spell-caster__modifiers--damages .ct-spell-caster__modifier--damage");
     const healing_modifiers = $(".ct-spell-pane .ct-spell-caster__modifiers--healing .ct-spell-caster__modifier--hp");
     const temp_hp_modifiers = $(".ct-spell-pane .ct-spell-caster__modifiers--healing .ct-spell-caster__modifier--temp");
-    const castas = $(".ct-spell-caster__casting-level-current").text();
+    let castas = $(".ct-spell-caster__casting-level-current").text();
     const level = $(".ct-spell-pane .ct-spell-detail__level-school-item").toArray().map((i) => i.textContent).join(" ");
     const waybeyond20_intervention = typeof wb20InterventionProperties === 'function' && wb20InterventionProperties(character,spell_source,properties,level);
     let familiarPaymentUnavailable = false;
@@ -9982,6 +10113,17 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
         concentration = false;
     }
 
+    const waybeyond20_missiles = typeof wb20MissilePrepare === 'function' ? await wb20MissilePrepare({
+        name:spell_name,source:spell_source,level:wayBeyond20SpellCastLevel(level,castas),nativeCast,
+        description,display:force_display || key_modifiers.display_attack,damageOnly:force_damages_only
+    }) : undefined;
+    if (waybeyond20_missiles === null) return false;
+    if (waybeyond20_missiles) {
+        castas = `${waybeyond20_missiles.level} Level`;
+        nativeCast = waybeyond20_missiles.commit;
+        if (!waybeyond20_missiles.current()) return false;
+    }
+
     const waybeyond20_talent = wayBeyond20ParseTalent({
         name: spell_name,
         kind: "spell",
@@ -10009,6 +10151,10 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
 
     if (key_modifiers["display_attack"]) {
         force_display = true;
+    }
+    if (waybeyond20_missiles && damage_modifiers.length === 0) {
+        alertify.warning('Magic Missile damage is unavailable from the sheet. Nothing was cast. Open its damage details and try again.');
+        return false;
     }
     const hasSave = properties["Attack/Save"] && !/^(?:none|--|—)$/i.test(properties["Attack/Save"].trim());
     if (!force_display && (damage_modifiers.length > 0 || healing_modifiers.length > 0 || temp_hp_modifiers.length > 0 || to_hit !== null || hasSave)) {
@@ -10092,6 +10238,10 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
         if (roll_properties === null) {
             // A query was cancelled, so let's cancel the roll
             return;
+        }
+        if (waybeyond20_missiles && !wb20MissileApply(roll_properties,waybeyond20_missiles)) {
+            alertify.warning('Magic Missile damage could not be identified safely. Nothing was cast. Check its native damage formula.');
+            return false;
         }
         roll_properties["waybeyond20-talent"] = waybeyond20_talent;
         wayBeyond20ApplyBedsideMannerIntent(roll_properties);
@@ -10188,6 +10338,13 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
         if (waybeyond20_intervention) wb20InterventionPacket(roll_properties);
         if (typeof wb20PrepareFamiliarCast === 'function' && !await wb20PrepareFamiliarCast(roll_properties,
             {name:spell_name,description,display:force_display,damageOnly:force_damages_only})) return false;
+        if (waybeyond20_missiles) {
+            if (!waybeyond20_missiles.current()) return false;
+            // Non-attack darts can never inherit Force Critical or Assassinate.
+            roll_properties.rollAttack=false; roll_properties.rollDamage=true; roll_properties.rollCritical=false;
+            roll_properties.advantage=RollType.NORMAL;
+            roll_properties['critical-damages']=[]; roll_properties['critical-damage-types']=[];
+        }
         return typeof wb20SendHealingSpellCast === 'function'
             ? wb20SendHealingSpellCast("spell-attack", damages[0] || "", roll_properties,
                 {forceDisplay: force_display, forceDamagesOnly: force_damages_only, ritualMode: waybeyond20_ritual_mode, level, castas})
@@ -11542,6 +11699,121 @@ function wayBeyond20BindRoll20Token(request) {
 let wayBeyond20LastObservedRoll20TokenId = "";
 let wayBeyond20LastObservedRoll20WasCharacter = false;
 
+// Is the tabletop's live battle the one this sheet saved? Foundry names its
+// encounter. Roll20 does not, so the same set of combatants must still be there.
+function wb20SameEncounter(source, savedKey, liveKey) {
+    if (!savedKey || !liveKey) return false;
+    if (source === "Foundry") return !!savedKey.split("|")[0] && savedKey.split("|")[0] === liveKey.split("|")[0];
+    const members = key => {
+        try {
+            const order = JSON.parse(key);
+            return Array.isArray(order) && order.length ? JSON.stringify(order.map(e => `${e.id}|${e.custom}|${e.pageId}`).sort()) : null;
+        } catch (_) { return null; }
+    };
+    const saved = members(savedKey);
+    return saved !== null && saved === members(liveKey);
+}
+
+// One backup, taken immediately before a new-turn refresh. A GM rollback restores
+// that backup without saving the provisional turn. Reactions then spend against
+// the restored state; advancing again backs up that updated state and refreshes.
+// Never include slots, HP, targets, tracker ownership or the backup itself.
+const WB20_TURN_ECONOMY = ["action", "bonusAction", "reaction", "movement", "hasteAction", "attacksRemaining", "hasteAttacksRemaining",
+    "maxAction", "maxBonusAction", "maxReaction", "maxMovement", "maxHasteAction", "featureGrants", "combatActionEffects"];
+
+function wb20BeginTurnEconomy(state, effects = null, position = null) {
+    const current = wayBeyond20NormalizeTurnTrackerState(state, effects);
+    const economy = {};
+    for (const field of WB20_TURN_ECONOMY) {
+        const value = state[field] !== undefined ? state[field] : current[field];
+        if (value !== undefined) economy[field] = value;
+    }
+    const next = wayBeyond20NormalizeTurnTrackerState(current, effects, { reset: true });
+    next.turnEconomyBackup = {
+        combat: current.combatStartedAt,
+        economy: JSON.parse(JSON.stringify(economy)),
+        number: Number(current.localTurnNumber) || 0,
+        serial: Number(current.turnSerial) || 0,
+        position: position ? { ...position } : null
+    };
+    next.localTurnNumber = Math.max(0, Number(current.localTurnNumber) || 0) + 1;
+    // Displayed turn numbers can roll back. The high-water mark never does.
+    next.turnSerial = next.turnSerialLast = Math.max(Number(current.turnSerialLast) || 0, Number(current.turnSerial) || 0) + 1;
+    return next;
+}
+
+function wb20RollbackTurnEconomy(state) {
+    const backup = state.turnEconomyBackup;
+    if (!backup || backup.combat !== state.combatStartedAt || !backup.economy) return state;
+    const next = { ...state };
+    for (const field of WB20_TURN_ECONOMY) {
+        if (backup.economy[field] !== undefined) next[field] = JSON.parse(JSON.stringify(backup.economy[field]));
+        else delete next[field];
+    }
+    next.localTurnNumber = backup.number;
+    next.turnSerial = backup.serial || 0;
+    // Consumption is persisted with the turn state. There is nothing left to
+    // restore on a repeated report or after reloading the sheet.
+    delete next.turnEconomyBackup;
+    return next;
+}
+
+function wb20TurnObservation(state) {
+    return state.currentRoll20Turn || state.turnEconomyBackup?.manual?.observedTurn || null;
+}
+
+function wb20TurnUseKey(state) {
+    const current = state.currentRoll20Turn;
+    // Manual start and the tracker adopting that start are the same own turn.
+    // Other combatants still distinguish once-per-turn reactions between them.
+    const turn = current?.isThisCharactersTurn === false ? [state.combatSource, current.turnKey] : "own";
+    return JSON.stringify([state.combatStartedAt, Number(state.localTurnNumber) || 0, state.turnSerial, turn]);
+}
+
+function wb20ApplyTurnEconomy(state, effects, { back = false, wasOwn = false, isOwn = false, changed = true, position = null, manual = false } = {}) {
+    if (manual) {
+        const next = wb20BeginTurnEconomy(state, effects, position);
+        // The native tracker may still be on the preceding combatant. Its next
+        // arrival adopts this manual turn instead of refreshing a second time.
+        const observed = wb20TurnObservation(state);
+        next.turnEconomyBackup.manual = {
+            source: state.turnEconomyBackup?.manual?.source || state.combatSource,
+            observedTurn: observed ? { ...observed } : null
+        };
+        return next;
+    }
+    const backup = state.turnEconomyBackup;
+    if (!back && isOwn && backup?.manual && backup.combat === state.combatStartedAt) {
+        const next = { ...state, turnEconomyBackup: { ...backup, position: position ? { ...position } : null } };
+        delete next.turnEconomyBackup.manual;
+        return next;
+    }
+    if (!changed) return state;
+    if (back) return wasOwn && !isOwn ? wb20RollbackTurnEconomy(state) : state;
+    if (!isOwn) return state;
+    // The first own turn handed over from sheet Initiative is still turn 1.
+    const first = !state.lastRoll20TurnKey && !state.turnEconomyBackup && Number(state.localTurnNumber) === 1;
+    return wb20BeginTurnEconomy(first ? { ...state, localTurnNumber: 0 } : state, effects, position);
+}
+
+function wb20FoundryTurnPosition(turnKey) {
+    const [combat, round, turn, id] = String(turnKey || "").split("|");
+    return id === undefined ? null : { combat, round: Number(round), turn: Number(turn), id };
+}
+
+// Roll20 has no round or turn number: advancing moves the first entry to the end of
+// the order, and stepping back moves the last entry to the front. With two
+// combatants both look the same, so that reads as an advance.
+function wb20TurnSteppedBack(before, after) {
+    const old = before.filter(id => after.includes(id)), now = after.filter(id => before.includes(id));
+    return old.length > 2 && old.length === now.length && now.every((id, i) => id === old[(i + old.length - 1) % old.length]);
+}
+
+function wb20Roll20Order(turnKey) {
+    try { return JSON.parse(turnKey).filter(e => e.id && e.id !== "-1").map(e => `${e.id}|${e.custom}|${e.pageId}`); }
+    catch (_) { return []; }
+}
+
 function wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source = "Roll20") {
     if (typeof wb20TSSelected === 'function' && wb20TSSelected()) return;
     if (!character || !turnInfo) return;
@@ -11549,7 +11821,12 @@ function wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source = "Roll20") {
     const configured = typeof settings !== "undefined" ? settings["vtt-tab"]?.vtt : null;
     if (configured && configured !== (source === "Foundry" ? "fvtt" : "roll20")) return;
     const activeEffects = wayBeyond20GetTrackedSpellEffects();
-    const previousState = wayBeyond20GetTurnTrackerState();
+    let previousState = wayBeyond20GetTurnTrackerState();
+    const savedCombat = wb20SavedCombat();
+    // The tabletop vouches for a saved encounter only if it is still the same one.
+    if (savedCombat?.combatSource === source && turnInfo.active !== false &&
+        wb20SameEncounter(source, String(savedCombat.currentRoll20Turn?.turnKey || ""), String(turnInfo.turnKey || "")))
+        previousState = { ...savedCombat, inCombat: true };
     // Only another VTT's live combat blocks this report. WB20's own local combat (for example
     // "D&D Beyond Initiative", started by rolling initiative on the sheet) must hand over to the VTT.
     const vttSources = ["Roll20", "Foundry", "TaleSpire"];
@@ -11562,9 +11839,11 @@ function wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source = "Roll20") {
     if (turnInfo.active === false) {
         // An idle/background VTT does not own a manual or another VTT's combat.
         // In Automatic mode its empty order must not erase the local round.
-        if(state.inCombat && state.combatSource!==source)return;
-        if (!state.inCombat && !state.suppressedRoll20TurnKey) return;
+        if(state.inCombat && state.combatSource!==source && state.turnEconomyBackup?.manual?.source!==source)return;
+        if (savedCombat && savedCombat.combatSource !== source) return;
+        if (!state.inCombat && !savedCombat && !state.suppressedRoll20TurnKey) return;
         state.inCombat = false;
+        delete state.turnEconomyBackup;
         state.combatSource = "";
         state.combatStartedAt = null;
         delete state.initiativeTotal;
@@ -11592,7 +11871,8 @@ function wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source = "Roll20") {
     const wasOutOfCombat = !wayBeyond20HasActiveCombatState(previousState);
     state.inCombat = true;
     state.combatSource = source;
-    state.combatStartedAt = state.combatStartedAt || Date.now();
+    state.combatStartedAt = wasOutOfCombat
+        ? Math.max(Date.now(), Number(previousState.combatStartedAt || 0) + 1) : state.combatStartedAt || Date.now();
     if (wasOutOfCombat || previousState.combatSource !== source) delete state.initiativeOverride;
     if (wasOutOfCombat) {
         state = wayBeyond20NormalizeTurnTrackerState(state, activeEffects, { reset: true });
@@ -11615,7 +11895,8 @@ function wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source = "Roll20") {
         turnTokenId === storedTokenId || tokenIds.includes(turnTokenId) || tokenNameMatches
     );
 
-    const persistedWasThisCharactersTurn = !!(previousState.currentRoll20Turn && previousState.currentRoll20Turn.isThisCharactersTurn);
+    const previousTurn = wb20TurnObservation(previousState);
+    const persistedWasThisCharactersTurn = !!previousTurn?.isThisCharactersTurn;
     const wasThisCharactersTurn = persistedWasThisCharactersTurn;
 
     if (tokenNameMatches && !tokenIds.includes(turnTokenId)) {
@@ -11632,24 +11913,20 @@ function wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source = "Roll20") {
         });
     }
 
-    // Reset once on the transition from another combatant to this character.
-    // Duplicate messages from Roll20 popouts carry the same active token and must
-    // not increment the turn repeatedly.
-    if (isThisCharactersTurn && (!wasThisCharactersTurn || wasOutOfCombat)) {
-        const firstRoll20CharacterTurn = !String(state.lastRoll20TurnKey || "");
-        const nextTurnNumber = wasOutOfCombat || firstRoll20CharacterTurn
-            ? 1
-            : Math.max(0, wayBeyond20ParseInteger(state.localTurnNumber) ?? 0) + 1;
-        state = wayBeyond20NormalizeTurnTrackerState(state, activeEffects, { reset: true });
-        state.localTurnNumber = nextTurnNumber;
-        state.lastRoll20TurnKey = turnKey;
-        wayBeyond20CharacterDebug("Roll20 character turn started", {
-            turnKey,
-            turnNumber: nextTurnNumber,
-            matchedByTokenId: turnTokenId === storedTokenId || tokenIds.includes(turnTokenId),
-            matchedByName: tokenNameMatches
-        });
-    }
+    // All sources use the same one-backup operation. Only the adapter determines
+    // direction and whether this is a new observed turn, not a repeated report.
+    if (wasOutOfCombat) delete state.turnEconomyBackup;
+    const savedKey = wasOutOfCombat ? "" : String(previousTurn?.turnKey || "");
+    const livePosition = source === "Foundry" ? wb20FoundryTurnPosition(turnKey) : null;
+    const oldPosition = source === "Foundry" ? wb20FoundryTurnPosition(savedKey) : null;
+    const back = livePosition && oldPosition && livePosition.combat === oldPosition.combat
+        ? livePosition.round < oldPosition.round || livePosition.round === oldPosition.round && livePosition.turn < oldPosition.turn
+        : source === "Roll20" && wb20TurnSteppedBack(wb20Roll20Order(savedKey), wb20Roll20Order(turnKey));
+    const changed = wasOutOfCombat || previousTurn?.tokenId !== turnTokenId ||
+        !!(livePosition && oldPosition && livePosition.round !== oldPosition.round);
+    state = wb20ApplyTurnEconomy(state, activeEffects, { back, changed, position: livePosition,
+        wasOwn: wasThisCharactersTurn && !wasOutOfCombat, isOwn: isThisCharactersTurn });
+    if (isThisCharactersTurn && changed && !back) state.lastRoll20TurnKey = turnKey;
 
     wayBeyond20LastObservedRoll20TokenId = turnTokenId;
     wayBeyond20LastObservedRoll20WasCharacter = isThisCharactersTurn;

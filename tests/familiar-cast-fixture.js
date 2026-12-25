@@ -51,5 +51,20 @@ module.exports=async function(page,root,src,fn){
  secondary=useSecondary;wb20FamiliarDelivery.set(owner,{revision:f.revision,busy:false});window.deliveryPrompts=0;dndbeyondDiceRoller.queryGeneric=async()=>{deliveryPrompts++;return 'deliver';};await execute('ct-spell-pane');},useSecondary);
  assert.deepEqual(await page.evaluate(()=>[deliveryPrompts,wb20Companions()[0].reaction,wayBeyond20SpellSlotState(1).available]),[1,0,3],'standalone cast retains familiar delivery identity and charges one slot and one familiar Reaction; secondary='+useSecondary);cases++;
  }
+ await page.addScriptTag({content:read('src/dndbeyond/content-scripts/familiar-extras.js')});
+ const extrasResult=await page.evaluate(async()=>{
+  const original=wb20SyncFamiliarExtras,calls=[];
+  wb20SyncFamiliarExtras=async(o,castId)=>{
+   let released=false;
+   await Promise.race([wb20ResourceLocked(async()=>{released=true;},o),new Promise((_,reject)=>setTimeout(()=>reject(Error('Extras still owns the resource lock')),1000))]);
+   calls.push({paid:freePaid,status:wb20Companions()[0]?.status,castId,released});return true;
+  };
+  resetFamiliar();document.querySelector('.ct-spell-caster__modifiers--healing')?.remove();
+  propertyListToDict=()=>({'Range/Area':'10 ft.','Casting Time':'1 Hour','Components':'V/S/M'});
+  try {await execute('ct-spell-pane');return {calls,paid:freePaid,castId:wb20Companions()[0]?.castId};}
+  finally {wb20SyncFamiliarExtras=original;}
+ });
+ assert.equal(extrasResult.paid,1);
+ assert.deepEqual(extrasResult.calls,[{paid:1,status:'present',castId:extrasResult.castId,released:true}], 'actual casting dispatch synchronizes once after familiar save and native payment, with the resource lock released');cases++;
  console.log('PASS familiar cast composition: '+cases+' cases; actual execute/rollSpell/resource transaction, free use, slot, ritual, cancel and display.');
 };

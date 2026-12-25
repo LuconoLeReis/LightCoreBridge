@@ -19,6 +19,24 @@ function fn(name,text){const start=text.search(new RegExp(`^(?:async )?function 
  });
  assert.equal(await page.evaluate(()=>modals),0,'delivered attack never opens an information modal');assert.equal(await page.locator('#wb20-local-rolls').isVisible(),false,'confirmed VTT delivery suppresses duplicate local display');assert.equal(await page.locator('#wb20-local-rolls').getAttribute('open'),null);assert.equal(await page.locator('.wb20-local-roll-card').count(),0,'confirmed delivery discards its hidden local record');assert.equal(await page.evaluate(()=>runtimeSends),1);
  await page.evaluate(async()=>{window.completedBeforeSend=false;const request={type:'attack'},delivery={resolve:()=>{completedBeforeSend=!!document.querySelector('.wb20-local-roll-card');}};wayBeyond20RollDeliveries.set(request,delivery);await showRoll(request);});assert.equal(await page.evaluate(()=>completedBeforeSend),true,'local completed record exists before optional transmission');
+ // A successful delivery must not discard the sheet's manual damage continuation.
+ await page.evaluate(async()=>{
+  window.damageCalls=0;
+  dndbeyondDiceRoller.handleRollRequest=async request=>{
+   if(request.rollAttack || !request.rollDamage || request['waybeyond20-attack-continuation'].id!=='deferred')throw new Error('Wrong continuation');
+   damageCalls++;
+   return true;
+  };
+  await testDisplayer.sendMessage({type:'attack','waybeyond20-attack-continuation':{id:'deferred'}},'Everflame',
+   '<div class="beyond20-message"><span>23</span><button class="beyond20-button-roll-damages">Roll Damages</button></div>',
+   'Test Paladin',0,false,'',{},'',[],[],[],{},false);
+ });
+ const continuation=page.getByRole('button',{name:'Roll Damages'});
+ assert.equal(await continuation.isVisible(),true,'delivered attack retains its local damage control');
+ assert.equal(await page.locator('.wb20-local-roll-title').innerText(),'Damage pending');
+ await continuation.click();
+ assert.equal(await page.evaluate(()=>damageCalls),1,'continue the original attack once without rolling to hit again');
+ assert.equal(await continuation.count(),0);
  // A hung bridge may postpone fallback visibility, never internal completion.
  await page.evaluate(()=>{
   window.completedPending=false;window.oldSend=wayBeyond20SendRuntimeMessage;

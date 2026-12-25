@@ -536,6 +536,7 @@ function wb20DeliverCompletedRoll(request, sender, respond) {
 }
 
 function onMessage(request, sender, sendResponse, recoveryChecked = false) {
+    if (typeof lcSyncHostHandle === "function" && lcSyncHostHandle(request, sender, sendResponse)) return true;
     // Opening settings must work even while worker settings are still loading.
     if (request.action === 'wb20-open-settings-tab') {
         if (sender.id !== chrome.runtime.id || !['popup.html', 'options.html'].includes(request.page)) {
@@ -633,6 +634,14 @@ function onMessage(request, sender, sendResponse, recoveryChecked = false) {
         if (settings['vtt-tab']?.vtt === 'talespire') {sendResponse({success:true}); return;}
         sendMessageToBeyond(request);
         sendResponse({ "success": true, "request": request });
+    } else if (request.action == "waybeyond20-turn-request") {
+        // A sheet asks the tabletop to restate its current turn. The answer
+        // returns as an ordinary turn update from the tabletop itself.
+        const limit = settings['vtt-tab'] || null;
+        const target = limit?.vtt || null;
+        if (!target || target === 'roll20') sendMessageToRoll20(request, limit);
+        if (!target || target === 'fvtt') sendMessageToFVTT(request, limit);
+        sendResponse({ "success": true });
     } else if (request.action == "waybeyond20-turn-update") {
         if (settings['vtt-tab']?.vtt === 'talespire') {sendResponse({success:true}); return;}
         sendMessageToBeyond(request);
@@ -686,7 +695,7 @@ function onMessage(request, sender, sendResponse, recoveryChecked = false) {
         } else if ((isCustomDomainUrl(tab) || isSupportedVTT(tab)) && !isCustomTabAdded(tab)) {
             injectGenericSiteScripts([tab]);
         }
-        if (isRoll20(tab.title) && !isRoll20TabAdded(tab)) {
+        if (isRoll20EditorUrl(tab.url) && !isRoll20TabAdded(tab)) {
             addRoll20Tab(tab);
         }
         // maybe open the changelog
@@ -803,7 +812,7 @@ function onTabsUpdated(id, changes, tab) {
     }
     /* Load WayBeyond20 on custom urls that have been added to our permissions */
     if (changes["status"] === "complete" &&
-        (isFVTT(tab.title) || isRoll20(tab.title) || isCustomDomainUrl(tab) || isSupportedVTT(tab))) {
+        (isFVTT(tab.title) || isRoll20EditorUrl(tab.url) || isCustomDomainUrl(tab) || isSupportedVTT(tab))) {
         // Cancel tab removal if we go back to complete within 100ms as the page script loads
         if (tabRemovalTimers[id]) {
             clearTimeout(tabRemovalTimers[id]);
@@ -816,11 +825,11 @@ function onTabsUpdated(id, changes, tab) {
             if (hasPermission) {
                 if (isFVTT(tab.title)) {
                     executeScripts([tab], ["dist/fvtt_test.js"]);
-                } else if (isRoll20(tab.title) && !urlMatches(tab.url, ROLL20_URL)) {
+                } else if (isRoll20EditorUrl(tab.url) && !new URL(tab.url).pathname.endsWith("/")) {
                     console.log("[Roll20] Auto-injecting into no-slash tab:", tab.id, tab.url);
                     injectRoll20Scripts([tab]);
                     addRoll20Tab(tab);
-                } else if (!isRoll20(tab.title)) {
+                } else if (!isRoll20EditorUrl(tab.url)) {
                     injectGenericSiteScripts([tab])
                 }
             }
@@ -874,7 +883,7 @@ chromeOrBrowser.permissions.getAll((permissions) => {
             // the on-navigation case via onTabsUpdated; this covers the
             // startup-scan case it left open.
             const roll20NoSlashTabs = tabs.filter(tab =>
-                isRoll20(tab.title) && !urlMatches(tab.url, ROLL20_URL)
+                isRoll20EditorUrl(tab.url) && !new URL(tab.url).pathname.endsWith("/")
             );
             console.log("Permissions : ", pattern, fvttTabs, customTabs, roll20NoSlashTabs);
             executeScripts(fvttTabs, ["dist/fvtt_test.js"]);

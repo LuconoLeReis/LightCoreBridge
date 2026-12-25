@@ -16,7 +16,7 @@ const portal=(name='Fangs',data=properties)=>`<div class="ct-sidebar__portal"><d
 (async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try{
-  const page=await browser.newPage();page.setDefaultTimeout(5000);
+  const page=await browser.newPage();page.setDefaultTimeout(5000);page.on("pageerror",error=>console.error(error));
   await page.setContent('<main>'+row()+'</main><button id="outside">Outside</button>');
   await page.addScriptTag({path:path.join(root,'libs/jquery-3.4.1.min.js')});
   await page.addScriptTag({content:`
@@ -39,7 +39,7 @@ const portal=(name='Fangs',data=properties)=>`<div class="ct-sidebar__portal"><d
    ${['injectRollToSpellAttack','injectRollToSnippets','injectSettingsButton','wayBeyond20InjectCombatMenuAction',
    'wayBeyond20ScheduleActiveEffectBadgeRefresh','injectCustomRollButton','wayBeyond20InjectBloodAndBoneAction',
    'wayBeyond20InjectBardicInspirationButton','wayBeyond20InjectLayOnHandsControls','activateQuickRolls',
-   'wayBeyond20RefreshCombinedActions','wayBeyond20ActionListPets','wayBeyond20ActionListPetSelection','wayBeyond20ActionListPetToggles','injectRollButton'].map(n=>`function ${n}(){}`).join('\n')}
+   'wayBeyond20RefreshCombinedActions','wayBeyond20RefreshInitiativeDisplay','wayBeyond20ActionListPets','wayBeyond20ActionListPetSelection','wayBeyond20ActionListPetToggles','injectRollButton'].map(n=>`function ${n}(){}`).join('\n')}
    ${fn('propertyListToDict',read('src/dndbeyond/base/utils.js'))}
    ${process.env.WB20_HANDOFF_SOURCE ? fs.readFileSync(process.env.WB20_HANDOFF_SOURCE,'utf8') : read('src/dndbeyond/content-scripts/attack-handoff.js')}
    ${fn('wayBeyond20DDBRollInputAvailable')}

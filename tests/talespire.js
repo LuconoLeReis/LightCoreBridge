@@ -3,10 +3,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto').webcrypto;
-const root = path.resolve(__dirname, '..');
+const root = process.env.WB20_SOURCE_ROOT || path.resolve(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'src/talespire/bridge.js'), 'utf8');
 const receiver = fs.readFileSync(path.join(root, 'companions/talespire/WayBeyond20/bridge.js'), 'utf8');
 const prefix = 'talespire://symbiote/test-prefix/';
+const encodeLegacyPacket = packet => Buffer.from(JSON.stringify(packet)).toString('base64url');
 function sender() {
     const updates = [];
     const chrome = {runtime: {lastError: null}, tabs: {update: (id, data, cb) => {updates.push({id, ...data}); cb();}}};
@@ -38,12 +39,11 @@ function message(whisper = 0) {
     const s = sender(), m = message();
     const packet = s.c.wayBeyond20TaleSpirePacket(m);
     assert.equal(packet.rows.length, 3, 'discarded d20 and duplicate total excluded');
-    const url = s.c.wayBeyond20TaleSpireURL(prefix, packet);
-    assert(url.startsWith(prefix));
+    const encoded = encodeLegacyPacket(packet);
     const g = game();
     await g.c.wb20TaleSpireState({kind: 'hasInitialized'});
     assert.equal(g.nodes.connection.value, prefix);
-    await g.c.wb20TaleSpireMessage({kind: 'urlMessageReceived', payload: {str: url.slice(prefix.length)}});
+    await g.c.wb20TaleSpireMessage({kind: 'urlMessageReceived', payload: {str: encoded}});
     assert.equal(g.calls.length, 1);
     assert.equal(g.calls[0].kind, 'dice');
     assert.equal(g.calls[0].groups[0].result.value, 19);
@@ -81,6 +81,22 @@ function message(whisper = 0) {
     assert(g.calls.slice(1).every(c => c.kind === 'chat' && c.audience === 'gms'));
     const hidden = s.c.wayBeyond20TaleSpirePacket(message(3));
     assert.equal(hidden.who, 'Hidden creature'); assert.equal(hidden.title, 'Hidden roll');
+    for (const audience of [0, 1]) {
+        const initiative = message(audience);
+        initiative.request = {type: 'initiative'};
+        initiative.title = 'Initiative (+4.16)';
+        initiative.attack_rolls = [{formula: '1d20+4.16', total: 24.16}];
+        initiative.damage_rolls = []; initiative.total_damages = {};
+        const exact = s.c.wayBeyond20TaleSpirePacket(initiative), board = game();
+        assert.equal(exact.rows[0].total, 24.16);
+        await board.c.wb20TaleSpireReceive(exact);
+        assert(board.calls.length > 0 && board.calls.every(c => c.kind === 'chat'));
+        assert(board.calls.some(c => c.text.includes('24.16') && c.text.includes('1d20+4.16')));
+        assert(board.calls.every(c => c.audience === (audience ? 'gms' : 'board')));
+        assert.equal(await board.c.wb20TaleSpireReceive(exact), false, 'no duplicate fractional result');
+        const untagged = JSON.parse(JSON.stringify(exact)); untagged.id += '-untagged'; delete untagged.rows[0].initiative;
+        await assert.rejects(() => game().c.wb20TaleSpireReceive(untagged), /result/);
+    }
     const bad = message(); bad.attack_rolls[0].total = NaN;
     assert.throws(() => s.c.wayBeyond20TaleSpirePacket(bad), /total/);
     for (const value of ['https://example.com/', 'talespire://asset/test/', 'javascript:alert(1)', prefix+'\n']) {
@@ -89,8 +105,6 @@ function message(whisper = 0) {
     }
     assert.throws(() => s.c.wayBeyond20TaleSpirePacket(message(2)), /audience/);
     assert.throws(() => s.c.wayBeyond20TaleSpirePacket({action: 'roll'}), /resolved/);
-    const long = {...packet, rows: Array.from({length: 20}, () => ({name: 'x'.repeat(140), formula: 'x'.repeat(500), total: 1}))};
-    assert.throws(() => s.c.wayBeyond20TaleSpireURL(prefix, long), /large/);
     let answer;
     const savedPrefix = s.c.settings['talespire-url'];
     s.c.settings['talespire-url'] = '';
@@ -100,15 +114,28 @@ function message(whisper = 0) {
     assert.equal(answer.vtt[0],'dndbeyond');
     assert.equal(s.updates.length,0,'idle connector never launches a protocol');
     s.c.settings['talespire-url'] = savedPrefix;
-    s.c.wb20TaleSpireReturnRequest=async()=>({ids:[packet.id]});
+    s.c.wb20TaleSpireReturnRequest=async(route,data)=>{
+        if (route==='/command') {
+            assert.equal(data.type,'roll-result');
+            assert.equal(data.connection,prefix);
+            assert.equal(data.packet.id,packet.id);
+            return {ok:true};
+        }
+        return {ids:[packet.id]};
+    };
     answer=await new Promise(resolve=>s.c.wayBeyond20SendTaleSpire(m,{tab:{id:7}},resolve));
-    assert.equal(answer.success, true); assert.equal(s.updates.length, 1); assert.equal(s.updates[0].id, 7);
-    assert(s.updates[0].url.startsWith(prefix));
-    s.chrome.runtime.lastError = {message: 'Protocol rejected'};
-    s.c.wayBeyond20SendTaleSpire(message(), {tab: {id: 7}}, result => answer = result);
-    assert.equal(answer.success, false); assert.equal(answer.error, 'Protocol rejected');
+    assert.equal(answer.success, true);
+    assert.equal(s.updates.length,0,'a connected companion receives results without opening a protocol');
+    s.c.wb20TaleSpireReturnRequest=async()=>({ok:false});
+    await s.c.wayBeyond20SendTaleSpire(message(), {tab: {id: 7}}, result => answer = result);
+    assert.equal(answer.success, false);
+    assert.equal(s.updates.length,0,'a missing board cannot launch TaleSpire');
+    s.c.wb20TaleSpireReturnRequest=async()=>{throw Error('helper offline');};
+    await s.c.wayBeyond20SendTaleSpire(message(), {tab: {id: 7}}, result => answer = result);
+    assert.equal(answer.success, false);
+    assert.equal(s.updates.length,0,'an unavailable or old helper cannot launch TaleSpire');
     s.c.wayBeyond20SendTaleSpire({action: 'hp-update'}, {tab: {id: 7}}, result => answer = result);
-    assert.equal(s.updates.length, 2, 'passive sync must never launch the game');
+    assert.equal(s.updates.length, 0, 'passive sync must never launch the game');
     s.c.wayBeyond20SendTaleSpire(message(), {}, result => answer = result);
     assert.equal(answer.success, false);
     const markup = s.c.wayBeyond20TaleSpirePacket(message()); markup.who = '<link=bad>name';
@@ -122,35 +149,66 @@ function message(whisper = 0) {
     await assert.rejects(() => noBoard.c.wb20TaleSpireReceive(packet), /board first/);
     assert.equal(noBoard.calls.length, 0);
     const concurrent = game();
-    await Promise.all([concurrent.c.wb20TaleSpireMessage({kind: 'urlMessageReceived', payload: {str: url.slice(prefix.length)}}),
-        concurrent.c.wb20TaleSpireMessage({kind: 'urlMessageReceived', payload: {str: url.slice(prefix.length)}})]);
+    await Promise.all([concurrent.c.wb20TaleSpireMessage({kind: 'urlMessageReceived', payload: {str: encoded}}),
+        concurrent.c.wb20TaleSpireMessage({kind: 'urlMessageReceived', payload: {str: encoded}})]);
     assert.equal(concurrent.calls.length, 1, 'serialized duplicate URL only posts once');
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'companions/talespire/WayBeyond20/manifest.json')));
     assert.equal(manifest.api.subscriptions.urls.onUrlMessage, 'wb20TaleSpireMessage');
     assert.equal(manifest.api.subscriptions.symbiote.onStateChangeEvent, 'wb20TaleSpireState');
-    // Compose sender -> URL receiver -> native API -> real authenticated helper -> receipt.
+    // Compose sender -> authenticated local helper -> running receiver -> receipt.
     const {createBridge}=require('../companions/talespire/local-bridge.cjs');
-    const bridge=createBridge({extensionId:'a'.repeat(32)});
+    let now=1000;
+    const bridge=createBridge({extensionId:'a'.repeat(32),now:()=>now});
     await new Promise(resolve=>bridge.server.listen(0,'127.0.0.1',resolve));
     try {
         const base='http://127.0.0.1:'+bridge.server.address().port;
         const headers={Authorization:'Bearer '+bridge.key,'Content-Type':'application/json'};
         const linkedSender=sender(),linkedGame=game();
-        linkedSender.c.wb20TaleSpireReturnRequest=async route=>{
-            const r=await fetch(base+route,{headers});if(!r.ok)throw Error('helper failed');return r.json();};
+        linkedSender.c.wb20TaleSpireReturnRequest=async(route,data)=>{
+            const r=await fetch(base+route,{headers,...(data?{method:'POST',body:JSON.stringify(data)}:{})});
+            if(!r.ok)throw Error('helper failed');
+            return r.json();
+        };
         linkedGame.c.wb20ReturnFetch=async(route,data)=>{
             const r=await fetch(base+route,{method:'POST',headers,body:JSON.stringify(data)});return r.json();};
+        const state={v:1,campaignId:'test-campaign',boardId:'test-board',creatures:[],order:[],
+            connection:prefix,targetSession:'test-session',rollDelivery:true};
+        const command = {type:'roll-result',connection:prefix,packet};
+        const post = linkedSender.c.wb20TaleSpireReturnRequest;
+        assert.equal((await post('/command',command)).ok,false,'no open companion');
+        await post('/state',{...state,rollDelivery:false});
+        assert.equal((await post('/command',command)).ok,false,'old companion');
+        await post('/state',state);
+        assert.equal((await post('/command',{...command,connection:prefix+'wrong/'})).ok,false,'wrong connection');
+        assert.equal((await post('/command',command)).ok,true);
+        assert.deepEqual((await post('/state',{...state,boardId:'other-board'})).rolls,[],'board changes discard queued rolls');
+        await post('/state',state);
+        assert.equal((await post('/command',command)).ok,true);
+        now+=2100;
+        assert.deepEqual((await post('/state',state)).rolls,[],'expired rolls are not replayed');
+        now+=3500;
+        assert.equal((await post('/command',command)).ok,false,'closed companion heartbeat is stale');
+        await post('/state',state);
+        linkedGame.TS.campaigns={whereAmI:async()=>({id:'test-campaign'})};
         let releaseNative,receipt;
         linkedGame.TS.dice.sendDiceResult=()=>new Promise(resolve=>{releaseNative=resolve;});
-        linkedSender.chrome.tabs.update=(_id,data,cb)=>{
-            linkedGame.c.wb20TaleSpireMessage({kind:'urlMessageReceived',payload:{str:data.url.slice(prefix.length)}});cb();};
-        linkedSender.c.wayBeyond20SendTaleSpire(message(),{tab:{id:7}},r=>receipt=r);
-        await new Promise(resolve=>setTimeout(resolve,50));
-        assert.equal(receipt,undefined,'protocol acceptance does not confirm native delivery');
+        const pending=linkedSender.c.wayBeyond20SendTaleSpire(message(),{tab:{id:7}},r=>receipt=r);
+        let pulled=[];
+        for(let i=0;i<5 && !pulled.length;i++){
+            pulled=(await post('/state',state)).rolls;
+            if(!pulled.length)await new Promise(resolve=>setTimeout(resolve,20));
+        }
+        assert.equal(pulled.length,1);
+        assert.deepEqual((await post('/state',state)).rolls,[],'pending roll is delivered only once');
+        const receiving=linkedGame.c.wb20TaleSpireReceive(pulled[0],state);
+        await new Promise(setImmediate);
+        assert.equal(receipt,undefined,'queue acceptance does not confirm native delivery');
         assert.deepEqual((await (await fetch(base+'/receipts',{headers})).json()).ids,[]);
         releaseNative('native-result-id');
-        await new Promise(resolve=>setTimeout(resolve,350));
+        await receiving;
+        await pending;
         assert.equal(receipt.delivered,true,'native completion receipt reaches the real sender');
+        assert.equal(linkedSender.updates.length,0,'the browser never invokes the TaleSpire launcher');
     } finally {await new Promise(resolve=>bridge.server.close(resolve));}
-    console.log('PASS TaleSpire resolved-result URL handoff, Unicode/formulas/types, private audience, no reroll, duplicate/reload/concurrency, protocol failure, validation and no passive writes. Mock game API only.');
+    console.log('PASS TaleSpire local delivery, complete results, privacy, no launcher, board isolation, expiration, receipts and legacy receive compatibility. Mock game API only.');
 })().catch(e => {console.error(e); process.exitCode = 1;});

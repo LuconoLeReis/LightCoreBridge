@@ -1,4 +1,4 @@
-// WB20-owned loopback return feed. Node built-ins only; no game writes.
+// LightCore's loopback board feed and short-lived queue for completed rolls.
 const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -26,6 +26,7 @@ function normalizeSnapshot(input) {
     return {v:1, boardId:input.boardId, campaignId:label(input.campaignId,128), creatures, order, activeIndex,
         connection:/^talespire:\/\/symbiote\/[A-Za-z0-9._~%+=/-]{1,512}\/$/.test(input.connection || '') ? input.connection : '',
         tracking:input.tracking === true, activeHidden:input.activeHidden === true,
+        rollDelivery:input.rollDelivery === true,
         targetId:creatures.some(c => c.id === input.targetId) ? input.targetId : '',
         targetRevision:Number.isSafeInteger(input.targetRevision) && input.targetRevision >= 0 ? input.targetRevision : 0,
         targetSession:label(input.targetSession,80),
@@ -33,8 +34,12 @@ function normalizeSnapshot(input) {
 }
 function createBridge({key = crypto.randomBytes(32).toString('hex'), extensionId, now = Date.now} = {}) {
     if (!/^[a-p]{32}$/.test(extensionId || '')) throw Error('A Chrome extension ID is required');
-    let snapshot = null, updatedAt = 0, commands = [];
+    let snapshot = null, updatedAt = 0, commands = [], rolls = [];
     const receipts=new Map();
+    function sameDestination(a,b) {
+        return a && b && a.targetSession === b.targetSession && a.connection === b.connection &&
+            a.campaignId === b.campaignId && a.boardId === b.boardId;
+    }
     const server = http.createServer(async (req,res) => {
         const origin = req.headers.origin || '';
         const host = req.headers.host || '';
@@ -68,7 +73,30 @@ function createBridge({key = crypto.randomBytes(32).toString('hex'), extensionId
                 receipts.set(value.id,now());while(receipts.size>200)receipts.delete(receipts.keys().next().value);
                 return finish(200,{ok:true});
             }
-            if (req.url === '/state') {snapshot=normalizeSnapshot(value); updatedAt=now(); return finish(200,{ok:true});}
+            if (req.url === '/state') {
+                const next=normalizeSnapshot(value);
+                const pending=next.rollDelivery && sameDestination(snapshot,next)
+                    ? rolls.filter(entry=>entry.expiresAt>now()).map(entry=>entry.packet)
+                    : [];
+                rolls=[];
+                snapshot=next;
+                updatedAt=now();
+                return finish(200,{ok:true,rolls:pending});
+            }
+            if (value?.type === 'roll-result') {
+                const {packet,connection}=value;
+                if (!snapshot?.rollDelivery || !snapshot.targetSession || !connection ||
+                    snapshot.connection !== connection || now()-updatedAt >= 3500)
+                    return finish(200,{ok:false});
+                if (size>10000 || packet?.v!==1 || !/^[a-zA-Z0-9-]{10,80}$/.test(packet.id || '') ||
+                    !['board','gms'].includes(packet.audience) || !Array.isArray(packet.rows) || packet.rows.length>20)
+                    return finish(400,{error:'Invalid roll result'});
+                rolls=rolls.filter(entry=>entry.expiresAt>now());
+                if (rolls.some(entry=>entry.packet.id===packet.id)) return finish(200,{ok:true});
+                if (rolls.length>=20) return finish(429,{error:'Roll queue full'});
+                rolls.push({packet,expiresAt:now()+2000});
+                return finish(200,{ok:true});
+            }
             if (value?.type !== 'pick-target' || commands.length >= 10) return finish(400,{error:'Invalid command'});
             commands.push({type:'pick-target', id:crypto.randomUUID()});
             return finish(200,{ok:true});

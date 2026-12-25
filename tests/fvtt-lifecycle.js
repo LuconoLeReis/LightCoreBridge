@@ -100,6 +100,7 @@ function makeReceiver() {
         wayBeyond20BuildTurnResourceDefaults: () => ({ action: 1, bonusAction: 1, reaction: 1, movement: 30,
             maxAction: 1, maxBonusAction: 1, maxReaction: 1, maxMovement: 30, maxHasteAction: 0, hasteAction: 0 })
     });
+    vm.runInContext(require('./combat-source')(), r);
     for (const name of ['wayBeyond20NormalizeNameForTokenMatch', 'wayBeyond20CharacterMatchesMessageCharacter',
         'wayBeyond20BindRoll20Token', 'wayBeyond20NormalizeTurnTrackerState', 'wayBeyond20HasActiveCombatState',
         'wayBeyond20ResetTurnResourcesFromRoll20'])

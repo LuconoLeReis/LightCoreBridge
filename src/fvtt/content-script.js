@@ -39,6 +39,9 @@ if (!fvttContentAvailable()) return;
 console.log("WayBeyond20: Foundry VTT module loaded.");
 
 var settings = getDefaultSettings();
+contentEvents.push(addCustomEventListener("LightCoreRollSeen", id => {
+    if (fvttContentAvailable() && typeof lcSyncSendVttReceipt === "function") lcSyncSendVttReceipt("foundry", id);
+}));
 // Only the opaque continuation ID goes back to the originating sheet; never a second roll.
 contentEvents.push(addCustomEventListener("ResumeAttack", continuation => {
     if (!fvttContentAvailable()) return;
@@ -94,6 +97,8 @@ function handleMessage(request, sender, sendResponse) {
             sendCustomEvent("UpdateConditions", [request, request.character.name, request.character.conditions, request.character.exhaustion]);
     } else if (request.action == "effects-update") {
         sendCustomEvent("UpdateEffects", [request, request.character.name, request.effects || [], request.concentration || null]);
+    } else if (request.action == "waybeyond20-turn-request") {
+        sendCustomEvent("RequestCurrentTurn", []);
     } else if (request.action == "roll") {
         sendCustomEvent("Roll", [request]);
     } else if (request.action == "rendered-roll") {

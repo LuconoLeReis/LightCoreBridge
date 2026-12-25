@@ -101,7 +101,7 @@ async function wayBeyond20ResolveAttackFollowup(rollType, fallback, args) {
     const critical = !!args.rollCritical || resolved.attacks.some(roll => !roll.isDiscarded() && roll.isCriticalHit());
     const pending = { ready: true, owner: character, args, rollType, fallback, critical,
         whisper: resolved.request?.whisper, savage, draining, smiteOptions, monk, attacks:resolved.attacks };
-    if (args.rollDamage) await wayBeyond20FinishAttackDamage(pending);
+    if (args.rollDamage) return wayBeyond20FinishAttackDamage(pending);
     else if (continuation) wayBeyond20PendingAttackDamage.set(continuation.id, pending);
     return true;
 }
@@ -134,53 +134,78 @@ async function wayBeyond20ResolveAttackDamage(pending, dispatch) {
         "waybeyond20-limited-use", "waybeyond20-after-dispatch", "waybeyond20-attack-continuation",
         "waybeyond20-attack-activation", "waybeyond20-resource-costs", "waybeyond20-resource-per-turn", "waybeyond20-resource-gains"])
         delete damageArgs[key];
+    // An empty declaration suppresses automatic cost inference from feature
+    // text retained on the original attack. The base dispatch owned that cost.
+    damageArgs["waybeyond20-resource-costs"] = [];
     if (pending.whisper !== undefined) damageArgs.whisper = pending.whisper;
     let resolved = null;
     damageArgs["waybeyond20-capture-result"] = (request, attacks, damages) => { resolved = { request, damages }; };
-    if (await dispatch(rollType, fallback, damageArgs) !== true || !resolved) return false;
+    if (await dispatch(rollType, fallback, damageArgs) !== true || !resolved) {
+        if (pending.owner === character && typeof alertify !== 'undefined')
+            alertify.warning("The attack was recorded, but LightCore could not complete its damage. Resolve damage at the table without repeating the attack.");
+        return false;
+    }
     // Delivery can outlive navigation. Later prompts and native HP writes must
     // still belong to the actor that performed this attack.
     if (pending.owner !== character) return false;
+    async function runFollowUp(label, run) {
+        try {
+            await run();
+        } catch (error) {
+            if (pending.owner !== character) return;
+            wayBeyond20CharacterDebug("attack-followup-failed", {label, error: String(error)});
+            if (typeof alertify !== "undefined") alertify.warning(`The damage roll was recorded. LightCore could not finish ${label}.`);
+        }
+    }
     if (savage)
-        await wayBeyond20ResolveSavageAttacker(resolved.request, resolved.damages, savage);
+        await runFollowUp("Savage Attacker", () => wayBeyond20ResolveSavageAttacker(resolved.request, resolved.damages, savage));
     if (pending.owner !== character) return false;
     // Complete weapon damage (including its optional replacement) before displaying
     // on-hit riders. Deferred damage follows this same path when its button is used;
     // it must not spend Smite/CD while still waiting for the weapon damage roll.
     const riderDamage = [];
-    if (typeof wb20ClericAfterHit === 'function') riderDamage.push(...await wb20ClericAfterHit(args,resolved,dispatch,critical));
+    if (typeof wb20ClericAfterHit === "function")
+        await runFollowUp("the cleric damage feature", async () => {
+            riderDamage.push(...await wb20ClericAfterHit(args, resolved, dispatch, critical));
+        });
     if (smiteOptions && pending.owner === character &&
         (!args["waybeyond20-attack-context"] ||
             args["waybeyond20-attack-context"].turnKey === wayBeyond20AttackActivationTurnKey())) {
-        const smite = {
-            name: args.name, description: "", rollAttack: false, rollDamage: true, rollCritical: critical,
-            damages: [], "damage-types": [], "critical-damages": [], "critical-damage-types": [],
-            advantage: RollType.NORMAL,
-            "waybeyond20-followup-phase": "smite", "waybeyond20-hit-confirmed": true,
-            "waybeyond20-attack-context": args["waybeyond20-attack-context"]
-        };
-        // Use the actual damage request's privacy choice for damage-only entry too.
-        if (resolved.request) smite.whisper = resolved.request.whisper;
-        const selection = await wayBeyond20MaybeAddSmite(smite, true);
-        if (selection) {
-            smite.name = selection.smite.name;
-            smite.description = selection.smite.description || "";
-            let rolled = [];
-            smite["waybeyond20-capture-result"] = (request, attacks, damages) => { rolled = damages; };
-            if (await dispatch("spell-attack", smite.damages[0], smite) === true)
-                riderDamage.push(...rolled, ...(smite["waybeyond20-elemental-damage"] || []));
-        }
+        await runFollowUp("Smite", async () => {
+            const smite = {
+                name: args.name, description: "", rollAttack: false, rollDamage: true, rollCritical: critical,
+                damages: [], "damage-types": [], "critical-damages": [], "critical-damage-types": [],
+                advantage: RollType.NORMAL,
+                "waybeyond20-followup-phase": "smite", "waybeyond20-hit-confirmed": true,
+                "waybeyond20-attack-context": args["waybeyond20-attack-context"]
+            };
+            // Use the actual damage request's privacy choice for damage-only entry too.
+            if (resolved.request) smite.whisper = resolved.request.whisper;
+            const selection = await wayBeyond20MaybeAddSmite(smite, true);
+            if (selection) {
+                smite.name = selection.smite.name;
+                smite.description = selection.smite.description || "";
+                let rolled = [];
+                smite["waybeyond20-capture-result"] = (request, attacks, damages) => { rolled = damages; };
+                if (await dispatch("spell-attack", smite.damages[0], smite) === true)
+                    riderDamage.push(...rolled, ...(smite["waybeyond20-elemental-damage"] || []));
+            }
+        });
     }
     if (pending.monk && pending.owner === character && typeof wb20FeatureAfterDamage === "function")
-        riderDamage.push(...(await wb20FeatureAfterDamage({...args, rollCritical: critical}, resolved, dispatch) || []));
+        await runFollowUp("the monk damage feature", async () => {
+            riderDamage.push(...(await wb20FeatureAfterDamage({...args, rollCritical: critical}, resolved, dispatch) || []));
+        });
     if (pending.owner !== character) return false;
     if (draining) {
         const damage = resolved.damages.concat(riderDamage).reduce((sum, [, roll, flags]) => {
             if (flags & (DAMAGE_FLAGS.HEALING | DAMAGE_FLAGS.VERSATILE | DAMAGE_FLAGS.CONDITIONAL)) return sum;
             return sum + (Number(roll?.total) || 0);
         }, 0);
-        await dndbeyondDiceRoller._roller.applyDamageBasedTempHP(damage, resolved.request);
+        await runFollowUp("temporary hit points",
+            () => dndbeyondDiceRoller._roller.applyDamageBasedTempHP(damage, resolved.request));
     }
+    if (pending.owner !== character) return false;
     if(typeof wb20ShowLocalAttackTotal==='function') {
         // A rider's own base row is additional to either handedness of the
         // weapon. Preserve critical/healing/conditional flags in the summary.
@@ -237,6 +262,7 @@ async function wayBeyond20AfterDivineSmite(args, dispatch = sendRollWithCharacte
 function wayBeyond20SavageOfferKey() {
     const state = wayBeyond20GetTurnTrackerState();
     if (!wayBeyond20HasActiveCombatState(state)) return null;
+    if (state.turnSerial) return wb20TurnUseKey(state);
     // Use the current combatant too: once per turn is not once per own turn.
     return [state.combatStartedAt, state.localTurnNumber, state.currentRoll20Turn?.turnKey || "manual"].join(":");
 }

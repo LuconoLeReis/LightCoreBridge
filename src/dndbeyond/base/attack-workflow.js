@@ -80,7 +80,13 @@ function wb20CreateAttackWorkflow(context, adapter) {
                 // boolean may become an AC observation through the target module.
                 if (typeof decision === "boolean" && adapter.observeHit) {
                     trace("observe-hit");
-                    await adapter.observeHit(attack, resolved, decision);
+                    try {
+                        await adapter.observeHit(attack, resolved, decision);
+                    } catch (error) {
+                        attack.observationStatus = "failed";
+                        console.warn("LightCore Bridge could not save the target observation.", error);
+                    }
+                    if (!current()) return false;
                 }
                 if (decision !== true) { trace("damage-declined"); return true; }
                 pending = resolved;

@@ -154,7 +154,7 @@ function wb20QuickCanLoadDescriptions() {
 function wb20QuickMissingDescriptions() {
     const settings = wb20QuickSettings(), session = wb20QuickSession();
     return [...new Set(wb20QuickGroups().filter(group => !wb20QuickIsHidden(group, settings))
-        .flatMap(group => group.spells.filter(spell => spell.key === settings.selected?.[group.key])
+        .flatMap(group => group.spells.filter(spell => spell.key === (group.individual ? group.spells[0]?.key : settings.selected?.[group.key]))
             .map(spell => spell.key)))].filter(key => (!settings.descriptions?.[key] || settings.icons?.[key]===undefined) &&
                 !session.descriptionAttempts?.has(key));
 }
@@ -284,6 +284,7 @@ function wb20QuickDiscover() {
 }
 
 function wb20QuickGroups() {
+    if (wb20QuickAllActionsEnabled()) return wb20QuickIndividualSpells();
     const settings = wb20QuickSettings(), groups = new Map();
     for (const spell of wb20QuickSession().spells) {
         const override = settings.categories?.[spell.key];
@@ -297,6 +298,148 @@ function wb20QuickGroups() {
         }
     }
     return Array.from(groups.values());
+}
+
+function wb20QuickAllActionsEnabled() {
+    return !!character && character.getSetting("waybeyond20-all-actions", false) === true;
+}
+
+function wb20QuickIndividualSpells(spells = wb20QuickSession().spells) {
+    const groups = new Map();
+    for (const spell of spells) {
+        // Different casting levels share a row; different sources remain identifiable.
+        const key = JSON.stringify(["individual-spell", spell.name, spell.source]);
+        if (!groups.has(key)) groups.set(key, {key, name:spell.name, individual:true,
+            defaultVisible:true, spells:[]});
+        groups.get(key).spells.push(spell);
+    }
+    for (const group of groups.values()) {
+        group.spells.sort((a,b)=>a.level-b.level || a.action.localeCompare(b.action));
+        const costs=new Set(group.spells.map(spell=>spell.cost)), times=new Set(group.spells.map(spell=>spell.time));
+        group.cost=costs.size===1 ? group.spells[0].cost : 'extended';
+        group.time=times.size===1 ? group.spells[0].time : 'Varies by casting option';
+    }
+    return Array.from(groups.values());
+}
+
+async function wb20QuickCastIndividual(key) {
+    const owner=character, session=wb20QuickSession();
+    const turn=typeof wayBeyond20AttackActivationTurnKey==='function' ? wayBeyond20AttackActivationTurnKey() : null;
+    const current=()=>owner===character && wb20QuickAllActionsEnabled() &&
+        (turn===null || turn===wayBeyond20AttackActivationTurnKey());
+    if (session.pending || wayBeyond20NativeCastPending) return;
+    // Open the exact spell pane and run its normal roll, without a native Cast/Use click.
+    const openAndCast=async(spell,options)=>{
+        const identity=wayBeyond20NativeSpellIdentity(spell.row);
+        if (options && document.querySelector('.ct-spell-pane') && !wayBeyond20NativeSpellPaneMatches(identity))
+            document.querySelector('.ddbc-character-tidbits__menu-callout')?.click();
+        identity.label.click();
+        for(let n=0;n<20 && current();n++) {
+            if(wayBeyond20NativeSpellPaneMatches(identity)) {await execute('ct-spell-pane',...(options?[options]:[]));return true;}
+            await new Promise(resolve=>setTimeout(resolve,75));
+        }
+        alertify.warning("The spell's native details did not open. Nothing was cast.");return false;
+    };
+    session.pending=true; wayBeyond20NativeCastPending=true;
+    try {
+        await wb20QuickVisitSpells(async()=>{
+            if (!current()) return false;
+            const group=wb20QuickIndividualSpells(wb20QuickReadSpells()).find(item=>item.key===key);
+            if (!group) {alertify.warning("This spell is no longer in the available Spells list. Nothing was cast.");return false;}
+            const esc=wayBeyond20EscapeFollowupText;
+            const slots=typeof wayBeyond20AvailableSpellSlots==='function' ? wayBeyond20AvailableSpellSlots() : [];
+            const counts=Array.from(new Set(group.spells.filter(spell=>spell.level>0).map(spell=>spell.level))).map(level=>{
+                const state=typeof wayBeyond20SpellSlotState==='function' ? wayBeyond20SpellSlotState(level) : null;
+                return `Level ${level}: ${state ? state.available : 'unknown'} slot${state?.available===1?'':'s'} remaining`;
+            });
+            const options=group.spells.map((spell,index)=>{
+                const available=slots.find(pool=>pool.level===spell.level)?.available;
+                const use=/^use$/i.test(spell.action.trim());
+                const label=spell.level===0 ? 'Cantrip (no slot)' : use ? `Level ${spell.level}: feature/free use` :
+                    `Level ${spell.level}: spell slot (${available===undefined?'check remaining slots':available+' remaining'})`;
+                return `<option value="${index}">${esc(label+' ('+spell.time+')')}</option>`;
+            });
+            const form=await dndbeyondDiceRoller._prompter.prompt(`Cast ${group.name}`,
+                `<form class="wb20-individual-cast"><p>${esc(group.spells[0].source || 'Spell')}</p><label>Cast using<select name="casting-option">${options.join('')}</select></label><p class="wb20-slot-summary">${esc(counts.join(' · ') || 'No spell slot required.')}</p><p>Only casting options supplied by the current D&D Beyond Spells list are shown.</p></form>`,"Cast","Cancel");
+            if (!form || !current() || wayBeyond20ActiveCharacterSheetTab()?.textContent.trim().toLowerCase()!=='spells') return false;
+            const choice=String(form.find('[name="casting-option"]').val());
+            if (!/^\d+$/.test(choice) || !group.spells[Number(choice)]) return false;
+            const selected=group.spells[Number(choice)];
+            const locate=()=>{
+                const matches=wb20QuickReadSpells().filter(spell=>spell.key===selected.key && spell.action===selected.action);
+                if (matches.length===1) return matches[0];
+                alertify.warning("The selected casting option changed. Nothing was cast. Check the Spells tab.");return null;
+            };
+            let spell=locate();
+            if (!spell) return false;
+            const button=spell.row.querySelector('.ct-spells-spell__action button,.ddbc-spells-spell__action button');
+            const use=/use$/i.test(selected.action.trim()), usesSlot=spell.level>0 && !use;
+            const blocked=!!button && (button.disabled || button.getAttribute('aria-disabled')==='true');
+            const pool=usesSlot && typeof wayBeyond20SpellSlotState==='function' ? wayBeyond20SpellSlotState(spell.level) : null;
+            // Advise, never block: empty, unknown or natively disabled resources need an
+            // explicit Proceed. That cast is sent without any automatic payment.
+            // Magic Missile's own dialog can change the level, warns about empty slots and pays.
+            const ownPayment=usesSlot && typeof wb20MissilePrepare==='function' && /^magic missile$/i.test(group.name.trim());
+            if (!ownPayment && (blocked || (usesSlot && !(pool?.available>0)))) {
+                const reason=usesSlot && pool?.available===0 ? `No level ${spell.level} spell slots remain.` :
+                    usesSlot && !pool ? `The number of level ${spell.level} spell slots could not be read.` :
+                    'D&D Beyond shows this casting option as unavailable.';
+                const proceed=await dndbeyondDiceRoller._prompter.prompt(`${group.name}: check resources`,
+                    `<form class="wb20-individual-cast-warning"><p>${esc(reason)}</p><p>Proceed anyway? The spell will be sent, but no slot or use will be deducted. Check your resources manually.</p></form>`,"Proceed","Cancel");
+                if (!proceed || !current() || wayBeyond20ActiveCharacterSheetTab()?.textContent.trim().toLowerCase()!=='spells') return false;
+                spell=locate();
+                if (!spell) return false;
+                if (typeof resetHijackQuickRollState==='function') resetHijackQuickRollState();
+                return openAndCast(spell,{nativeCast:()=>{
+                    if(owner===character)alertify.warning(`${group.name} was sent. No slot or use was deducted; check your resources manually.`);
+                }});
+            }
+            // Upcast rows include a native base-level prefix, e.g. "1stCast".
+            if (button && /(?:cast|use)$/i.test(button.textContent.trim())) {
+                await wayBeyond20RunNativeSpellCast(spell.row,button.textContent.trim().toLowerCase());
+                return true;
+            }
+            if (spell.level===0) return openAndCast(spell);
+            alertify.warning("The spell's native casting control is unavailable. Nothing was cast.");return false;
+        });
+    } finally {
+        session.pending=false; wayBeyond20NativeCastPending=false;
+        if(owner===character)wayBeyond20RefreshCombinedActions();
+    }
+}
+
+function wb20QuickStandardActions(root) {
+    if (!wb20QuickAllActionsEnabled() || typeof WB20_COMBAT_ACTIONS==='undefined') return [];
+    const names=Array.from(root.querySelectorAll('.ct-combat-attack:not(.wb20-quick-row) .ct-combat-attack__label,.ddbc-combat-attack:not(.wb20-quick-row) .ddbc-combat-attack__label,.wb20-feature-option .wb20-feature-option-name'))
+        .map(node=>node.textContent.trim().toLowerCase());
+    return [...Object.keys(WB20_COMBAT_ACTIONS),'Grapple','Shove','Ready','Improvise'].filter(name=>!names.includes(name.toLowerCase())).map(name=>({
+        key:JSON.stringify(['standard-action',name]), name, standard:true, cost:'action',time:'1 Action',defaultVisible:true
+    }));
+}
+
+function wb20QuickDuplicateSpell(entry) {
+    if (!wb20QuickAllActionsEnabled() || entry.row.classList.contains('wb20-quick-row')) return false;
+    const type=entry.row.querySelector('.ct-combat-attack__meta,.ddbc-combat-attack__meta,.ct-combat-attack__meta-item,.ddbc-combat-attack__meta-item')?.textContent || '';
+    return /\bspell|\bcantrip/i.test(type) && wb20QuickIndividualSpells().some(group=>group.name===entry.name);
+}
+
+async function wb20QuickTakeStandard(name) {
+    if (!wb20QuickAllActionsEnabled()) return false;
+    if (!['Grapple','Shove','Ready','Improvise'].includes(name)) return wb20TakeCombatAction(name);
+    const owner=character,turn=wayBeyond20AttackActivationTurnKey(),session=wb20QuickSession();
+    if(session.pending)return false;
+    session.pending=true;
+    try {
+        const attack=['Grapple','Shove'].includes(name);
+        const text=attack ? `Replace one Unarmed Strike with ${name}. Resolve the target's saving throw and eligibility using your sheet and the DM's ruling. LightCore records one attack; it does not roll damage or automatically apply a condition.` : name==='Ready' ?
+            "Declare a trigger and a non-spell response. This records your Action now. Spend your Reaction only if you take the response. To ready a spell, use its own casting controls and resolve the held spell with your DM instead." :
+            "Describe your proposed action. The DM determines its check and effects. This records your Action; it does not roll a check or apply an effect. Avoid recording the same Action twice if you use another activation.";
+        const form=await dndbeyondDiceRoller._prompter.prompt(name,`<form><p>${wayBeyond20EscapeFollowupText(text)}</p><label>Target / details (optional)<input name="details" maxlength="500"></label></form>`,attack?'Record attack':'Record Action','Cancel');
+        if(!form || owner!==character || turn!==wayBeyond20AttackActivationTurnKey() || !wb20QuickAllActionsEnabled())return false;
+        return sendRollWithCharacter('trait',0,{name,description:text+'\n'+String(form.find('[name="details"]').val() || '').slice(0,500),
+            'source-type':'Combat maneuver','waybeyond20-resource-costs':[],
+            'waybeyond20-turn-resource':{resource:'action',actionType:attack?'Attack':name,name}});
+    } finally {session.pending=false;}
 }
 
 async function wb20QuickCast(key) {
@@ -474,6 +617,7 @@ function wb20QuickRows(root) {
     const settings = wb20QuickSettings(), retained = new Set(), entries = [];
     const definitions = [
         ...wb20QuickGroups(),
+        ...wb20QuickStandardActions(root),
         ...(settings.custom || []).map(item => ({...item, key: `custom:${item.id}`, custom: true}))
     ];
     for (const definition of definitions) {
@@ -491,6 +635,8 @@ function wb20QuickRows(root) {
                 if (row._wb20Owner !== character || !row.isConnected) return;
                 const promise = row._wb20Definition.custom
                     ? wb20QuickRollCustom(row._wb20Definition.id)
+                    : row._wb20Definition.standard ? wb20QuickTakeStandard(row._wb20Definition.name)
+                    : row._wb20Definition.individual ? wb20QuickCastIndividual(row._wb20Definition.key)
                     : row._wb20Selected ? wb20QuickCast(row._wb20Selected) : null;
                 promise?.catch(error => { console.warn("WayBeyond20: quick-list activation failed", error); alertify.warning("The activation did not finish. Check its result before retrying."); });
             });
@@ -504,7 +650,23 @@ function wb20QuickRows(root) {
         const mainLabel = row.querySelector('.wb20-feature-option-name');
         const subtitle = row.querySelector(".wb20-talent-category");
         let selected;
-        if (!definition.custom) {
+        if (definition.individual || definition.standard) {
+            selected=definition.individual ? definition.spells[0] : null;
+            if(mainLabel.classList.contains('wb20-spell-choice'))mainLabel.classList.remove('wb20-spell-choice');
+            let label=mainLabel.querySelector('.wb20-individual-name');
+            if(!label) {
+                label=document.createElement('button');label.type='button';label.className='wb20-feature-option-name wb20-individual-name';
+                label.addEventListener('click',()=>{
+                    if(row._wb20Owner!==character)return;
+                    if(row._wb20Definition.standard)wb20QuickTakeStandard(row._wb20Definition.name).catch(console.warn);
+                    else if(row._wb20Selected)wb20QuickOpenDetails(row._wb20Selected).catch(console.warn);
+                });
+                mainLabel.replaceChildren(label);
+            }
+            if(label.textContent!==definition.name)label.textContent=definition.name;
+            set('.wb20-talent-category',definition.standard ? (['Grapple','Shove'].includes(definition.name)?'Unarmed Strike option':'Standard action') :
+                `${selected.source || 'Spell'} · ${selected.level===0?'Cantrip':'Spell'}`);
+        } else if (!definition.custom) {
             const key = settings.selected?.[definition.key];
             selected = definition.spells.find(spell => spell.key === key);
             let select = mainLabel.querySelector("select");
@@ -546,9 +708,9 @@ function wb20QuickRows(root) {
         row._wb20PresentationSpell = selected || null;
         const icon = row.querySelector("button");
         if(!definition.custom)wb20QuickRenderSpellIcon(icon,selected,settings);
-        const disabled = !!wb20QuickSession().loadingDescription || (!definition.custom && !selected);
+        const disabled = !!wb20QuickSession().loadingDescription || (!definition.custom && !definition.standard && !selected);
         if (icon.disabled !== disabled) icon.disabled = disabled;
-        const title = definition.custom ? `Roll ${definition.name}` : selected ? `Cast ${selected.name} (${definition.time})` : "Select a spell first";
+        const title = definition.custom ? `Roll ${definition.name}` : definition.standard ? `Use ${definition.name}` : selected ? `Cast ${selected.name} (${definition.time})` : "Select a spell first";
         if (icon.title !== title) { icon.title = title; icon.setAttribute("aria-label", title); }
         set(".ddbc-combat-attack__range", definition.custom ? definition.range || "--" : selected?.range || "--");
         set(".ddbc-combat-attack__action", definition.custom ? "--" : selected?.hit || "--");
@@ -556,7 +718,10 @@ function wb20QuickRows(root) {
             (wb20QuickDamageTypes.includes(definition.damageType) ? ` ${definition.damageType}` : "") : selected?.effect || "--");
         const sortFormula = definition.custom ? definition.formula : selected?.damage || "";
         if (row.dataset.wb20SortFormula !== sortFormula) row.dataset.wb20SortFormula = sortFormula;
-        const displayNotes=definition.custom?{text:definition.notes || "",title:""}:wb20QuickSpellNotes(selected,settings);
+        const displayNotes=definition.standard ? {
+            text:['Grapple','Shove'].includes(definition.name)?'1 attack; target save':'',
+            title:typeof WB20_COMBAT_ACTIONS!=='undefined' ? WB20_COMBAT_ACTIONS[definition.name] || 'An Unarmed Strike option; resolve the target save with the DM.' : ''
+        } : definition.custom?{text:definition.notes || "",title:""}:wb20QuickSpellNotes(selected,settings);
         const notesCell=row.querySelector('.ddbc-combat-attack__notes');
         if(!definition.custom && selected && typeof wb20SetActionNote==='function'){
             wb20SetActionNote(notesCell,displayNotes.text || 'Read spell',()=>{if(row._wb20Owner===character)return wb20QuickOpenDetails(row._wb20Selected);},'Read '+selected.name+': full details');
@@ -604,7 +769,7 @@ async function wb20QuickManage(root) {
                 `<label>Range<input name="custom-${index}-range" maxlength="60" value="${escape(item.range || "")}"></label>` +
                 `<label>Notes<input name="custom-${index}-notes" maxlength="240" value="${escape(item.notes || "")}"></label>` +
                 (index === "new" ? "" : `<label><input type="checkbox" name="remove-${index}">Remove this custom line</label>`) + "</fieldset>";
-            const html = '<form class="wb20-quick-manager"><p>Only damage/attack and healing spell rows appear by default. Check any other categories you want to add. Nothing is removed from your character sheet. Identical equipped weapon copies appear once. Their native inventory entries are retained; identical entries share a visibility choice.</p>' +
+            const html = '<form class="wb20-quick-manager"><p>' + (wb20QuickAllActionsEnabled() ? 'All available spells and standard actions appear automatically. Uncheck entries you want to hide.' : 'Only damage/attack and healing spell rows appear by default. Check any other categories you want to add.') + ' Nothing is removed from your character sheet. Identical equipped weapon copies appear once. Their native inventory entries are retained; identical entries share a visibility choice.</p>' +
                 '<label><input type="checkbox" name="refresh-spells">Refresh spells from the current Spells tab when saving</label>' +
                 '<div class="wb20-quick-checks">' + entries.map(([key, entry], index) =>
                     `<label><input type="checkbox" name="visible-${index}"${wb20QuickIsHidden(entry, draft) ? "" : " checked"}>${escape(entry.name)} <small>${escape(({action:"Action",bonusAction:"Bonus Action",reaction:"Reaction",special:"Free/Special",extended:"Longer/other casting time"})[entry.cost] || entry.cost)}</small></label>`).join("") + "</div>" +

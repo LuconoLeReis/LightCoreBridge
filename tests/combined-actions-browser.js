@@ -383,6 +383,28 @@ function group(heading, names) {
             for(let i=0;i<5;i++)wayBeyond20RefreshCombinedActions();
             const n=observer.takeRecords().length;observer.disconnect();return n;
         }),0,"Quick rows do not create a mutation-observer loop");
+        await page.addScriptTag({path:path.join(root,'src/dndbeyond/content-scripts/combat-actions.js')});
+        await page.evaluate(html=>{
+            wb20QuickScheduleDescriptions=()=>{};
+            saved['waybeyond20-all-actions']=true;
+            const spell=wb20QuickSession().spells[0];spell.action='Cast';
+            wb20QuickSession().spells.push({...spell,key:'upcast',level:4,action:'3rdCast'});
+            document.getElementById('actions').insertAdjacentHTML('beforeend',html);
+            const native=Array.from(document.querySelectorAll('.ddbc-combat-attack__label')).find(el=>el.textContent==='Test Revival');
+            const meta=document.createElement('span');meta.className='ddbc-combat-attack__meta-item';meta.textContent='Spell';native.parentElement.append(meta);
+            wayBeyond20RefreshCombinedActions();
+        },group('ACTIONS',['Sword']).replaceAll('Sword','Test Revival'));
+        assert.equal(await page.locator('.wb20-quick-row').filter({hasText:'Test Revival'}).count(),1,'All-actions: one row across two slot levels');
+        assert.equal(await page.locator('[data-wb20-duplicate-spell]').isVisible(),false,'Native spell attack is not displayed a second time');
+        assert.equal(await page.getByRole('button',{name:'Use Dash',exact:true}).isVisible(),true);
+        assert.equal(await page.getByRole('button',{name:'Use Dash',exact:true}).evaluate(el=>getComputedStyle(el).borderTopColor),'rgb(0, 168, 59)','New standard action retains existing cost color');
+        assert.equal(await page.evaluate(()=>{
+            const observer=new MutationObserver(()=>{});observer.observe(document.getElementById('actions'),{subtree:true,childList:true,attributes:true,characterData:true});
+            for(let i=0;i<5;i++)wayBeyond20RefreshCombinedActions();
+            const n=observer.takeRecords().length;observer.disconnect();return n;
+        }),0,'All-actions rendering is idempotent');
+        await page.evaluate(()=>{saved['waybeyond20-all-actions']=false;wayBeyond20RefreshCombinedActions();});
+        assert.equal(await page.locator('[data-wb20-duplicate-spell]').count(),0,'Native spell visibility is restored');
         await page.evaluate(()=>{saved["waybeyond20-combined-actions"]=false;wayBeyond20RefreshCombinedActions();});
         assert.equal(await page.locator('.wb20-quick-row,[data-wb20-user-hidden]').count(),0,"Opt-out removes quick rows and all visibility overrides");
         console.log('PASS combined actions: native ownership, colored cost vs grouping, sorting, persistence hook, activation parity, disabled state, refresh idempotence, opt-out, rerender, narrow viewport');
