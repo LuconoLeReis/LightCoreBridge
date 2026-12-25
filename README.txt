@@ -1,5 +1,5 @@
-LIGHTCORE BRIDGE 1.73.146
-Browser build: 2.20.278
+LIGHTCORE BRIDGE 1.73.147
+Browser build: 2.20.279
 PLAYER TEST BUILD: live acceptance is pending.
 
 START HERE: INSTALL OR UPDATE

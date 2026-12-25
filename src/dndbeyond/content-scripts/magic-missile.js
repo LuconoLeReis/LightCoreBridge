@@ -171,10 +171,15 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
             const state=chargeMode ? {available:chargeAvailable} : wayBeyond20SpellSlotState(selected) || pools[selected];
             const chargeUnverified=chargeMode && (!chargeChoice || chargeAvailable===null || chargeAvailable<chargeChoice.charges || chargeChoice.disabled);
             if(chargeUnverified || (!chargeMode && !freeChosen && (!state || state.available===0))){
-                const answer=await dndbeyondDiceRoller.queryGeneric('Magic Missile: check resources',
-                    chargeMode?'The selected item charge payment is unavailable or cannot be verified. Proceed and check charges manually, or cancel.':state?'No slots remain at that level. Proceed only if another rule or the DM permits this cast. No slot can be deducted.':'The slot count is unavailable. Proceed and check payment manually, or cancel.',
-                    {proceed:'Proceed',cancel:'Cancel'},'wb20-missile-slot-warning',['proceed','cancel'],'cancel');
-                if(answer!=='proceed' || !current())return null;
+                const message = chargeMode
+                    ? 'LightCore cannot verify the item charges. If you cast, check and record the charges manually.'
+                    : state
+                        ? `You have no level ${selected} slots left. Cast only if a rule or your DM allows it. LightCore will spend no slot.`
+                        : `LightCore cannot see your level ${selected} slots. If you cast, mark one level ${selected} slot on D&D Beyond afterward.`;
+                const proceed = await dndbeyondDiceRoller._prompter.prompt('Magic Missile: check resources',
+                    `<form class="wb20-missile-resource-warning"><p>${esc(message)}</p></form>`,
+                    chargeMode || !state ? 'Cast and mark manually' : 'Cast anyway', 'Cancel');
+                if (!proceed || !current()) return null;
             }
             let paid;
             const freeCommit=typeof nativeCast==='function'?nativeCast:()=>{

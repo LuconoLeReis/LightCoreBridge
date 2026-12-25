@@ -1,3 +1,7 @@
+# LightCore Bridge 1.73.147 / 2.20.279
+
+Magic Missile resource warnings use direct Cast and Cancel buttons. If LightCore cannot read the chosen slot count, the prompt identifies which slot to mark manually.
+
 # LightCore Bridge 1.73.146 / 2.20.278
 
 Magic Missile slot casts from the Spells list or All Spells and Actions open missile allocation directly. If the native slot controls are available, LightCore spends the selected slot after a successful cast. If the controls are unavailable, LightCore keeps the current tab and offers an explicit choice to cast and mark the slot manually.

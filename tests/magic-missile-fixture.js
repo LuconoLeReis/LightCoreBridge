@@ -2,13 +2,12 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 module.exports=async(page,root,src,fn)=>{
  await page.addScriptTag({content:fs.readFileSync(path.join(root,'src/dndbeyond/content-scripts/magic-missile.js'),'utf8')});
  await page.addScriptTag({content:`
- var missilePackets=[],missileTurn=1,advisory='cancel';
+ var missilePackets=[],missileTurn=1;
  function wayBeyond20EscapeFollowupText(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
  wayBeyond20AttackActivationTurnKey=()=>missileTurn;
- dndbeyondDiceRoller._prompter={prompt:async(title,html)=>{var host=document.createElement('div');host.id='missile-dialog';host.innerHTML=html;document.body.append(host);return new Promise(resolve=>{window.resolveMissiles=(accept)=>{const f=$(host.querySelector('form'));host.remove();resolve(accept?f:null);};});}};
- dndbeyondDiceRoller.queryGeneric=async()=>advisory;
+ dndbeyondDiceRoller._prompter={prompt:async(title,html,ok,cancel)=>{var host=document.createElement('div');host.id='missile-dialog';host.innerHTML=html;document.body.append(host);return new Promise(resolve=>{window.resolveMissiles=(accept)=>{const f=$(host.querySelector('form'));host.remove();resolve(accept?f:null);};if(host.querySelector('.wb20-missile-resource-warning'))for(const [label,accept] of [[ok,true],[cancel,false]]){const button=document.createElement('button');button.textContent=label;button.onclick=()=>resolveMissiles(accept);host.append(button);}});}};
  var originalSend=sendRoll;sendRoll=async(...args)=>{const accepted=await originalSend(...args);if(accepted)missilePackets.push(JSON.parse(JSON.stringify(args[3])));return accepted;};
- function resetMissiles(){resetSlots();missilePackets=[];packets=[];events=[];warnings=[];failCast=false;throwCast=false;managed=false;intervention=false;secondary=false;autoDamage=false;key_modifiers={};advisory='cancel';character=owner;
+ function resetMissiles(){resetSlots();missilePackets=[];packets=[];events=[];warnings=[];failCast=false;throwCast=false;managed=false;intervention=false;secondary=false;autoDamage=false;key_modifiers={};character=owner;
  document.querySelector('.ct-spell-name').textContent='Magic Missile';document.querySelector('.ct-sidebar__header-parent').textContent='Wizard';document.querySelector('.ct-spell-caster__casting-level-current').textContent='1st Level';
  document.querySelector('.ct-spell-caster__casting-action button').textContent='Cast';document.querySelector('.ct-spell-pane').insertAdjacentHTML('beforeend','<div class="ct-spell-caster__modifiers--damages"><div class="ct-spell-caster__modifier--damage"><span class="ct-spell-caster__modifier-amount">1d4+1</span><span class="ct-damage-type-icon"><span class="ct-tooltip" data-original-title="Force"></span></span></div></div>');
  propertyListToDict=()=>({'To Hit':'--','Range/Area':'120 ft.','Duration':'Instantaneous','Casting Time':'1 Action','Components':'V/S'});}
@@ -32,8 +31,10 @@ module.exports=async(page,root,src,fn)=>{
  await start();await page.locator('[name="slot"]').selectOption('3');await page.locator('[name="targets"]').selectOption('2');await page.locator('[name="missiles-0"]').fill('5');
  await page.evaluate(()=>resolveMissiles(true));await page.locator('.wb20-missile-form').waitFor();assert.equal(await page.evaluate(()=>missilePackets.length),0);await finish(false);cases++;
  for(const proceed of [false,true]){
-  await page.evaluate(proceed=>{cleanupMissiles();for(const box of document.querySelectorAll('[data-level="1"]'))box.setAttribute('aria-checked','true');advisory=proceed?'proceed':'cancel';window.missileCast=execute('ct-spell-pane');},proceed);
-  await page.locator('.wb20-missile-form').waitFor();await finish();assert.equal(await page.evaluate(()=>missilePackets.length),proceed?1:0);assert.equal(await page.evaluate(()=>wayBeyond20SpellSlotState(1).available),0);cases++;
+  await page.evaluate(proceed=>{cleanupMissiles();for(const box of document.querySelectorAll('[data-level="1"]'))box.setAttribute('aria-checked','true');window.missileCast=execute('ct-spell-pane');},proceed);
+  await page.locator('.wb20-missile-form').waitFor();await page.evaluate(()=>resolveMissiles(true));
+  await page.locator('#missile-dialog').getByRole('button',{name:proceed?'Cast anyway':'Cancel',exact:true}).click();
+  await page.evaluate(()=>missileCast);assert.equal(await page.evaluate(()=>missilePackets.length),proceed?1:0);assert.equal(await page.evaluate(()=>wayBeyond20SpellSlotState(1).available),0);cases++;
  }
  await start();await page.evaluate(()=>{window.duplicateMissiles=execute('ct-spell-pane');});assert.equal(await page.evaluate(()=>duplicateMissiles),false);await finish(false);cases++;
  await page.evaluate(()=>{cleanupMissiles();window.displayMissiles=rollSpell(true);});await page.evaluate(()=>displayMissiles);assert.equal(await page.locator('.wb20-missile-form').count(),0);assert.equal(await page.evaluate(()=>wayBeyond20SpellSlotState(1).available),4);cases++;
@@ -93,11 +94,16 @@ module.exports=async(page,root,src,fn)=>{
  assert.deepEqual(await page.evaluate(()=>[wayBeyond20SpellSlotState(1).available,wayBeyond20SpellSlotState(3).available,missilePackets[0].damages]),[4,3,['5d4+5']]);cases++;
  await page.evaluate(()=>{
   window.detachedSlots=document.querySelector('#slots');
-  detachedSlots.remove();advisory='proceed';warnings=[];missilePackets=[];
+  detachedSlots.remove();warnings=[];missilePackets=[];
   window.missileCast=wb20QuickCastIndividual(wb20QuickIndividualSpells()[0].key);
  });
  await page.locator('.wb20-missile-form').waitFor({timeout:2500});
- await finish();
+ await page.evaluate(()=>resolveMissiles(true));
+ const warning=page.locator('.wb20-missile-resource-warning');
+ await warning.waitFor();assert.match(await warning.innerText(),/mark one level 1 slot/);
+ assert.equal(await page.locator('#missile-dialog select').count(),0);
+ await page.getByRole('button',{name:'Cast and mark manually',exact:true}).click();
+ await page.evaluate(()=>missileCast);
  assert.deepEqual(await page.evaluate(()=>missilePackets[0].damages),['3d4+3']);
  assert.ok(await page.evaluate(()=>warnings.some(w=>/No automatic slot payment was made/.test(w))));cases++;
  // Recreate the existing pane fixture for tests of sidebar-specific features.
