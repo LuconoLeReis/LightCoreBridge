@@ -1,3 +1,7 @@
+# LightCore Bridge 1.73.146 / 2.20.278
+
+Magic Missile slot casts from the Spells list or All Spells and Actions open missile allocation directly. If the native slot controls are available, LightCore spends the selected slot after a successful cast. If the controls are unavailable, LightCore keeps the current tab and offers an explicit choice to cast and mark the slot manually.
+
 # LightCore Bridge 1.73.145 / 2.20.277
 
 Magic Missile now recognizes the same casting source when D&D Beyond inserts a bullet between its labels in the spell sidebar. This applies to the native spell list and the combined Actions list.

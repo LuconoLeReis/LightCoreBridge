@@ -342,6 +342,15 @@ async function wb20QuickCastIndividual(key) {
     };
     session.pending=true; wayBeyond20NativeCastPending=true;
     try {
+        const group = wb20QuickIndividualSpells(session.spells).find(item => item.key === key);
+        const selected = group?.spells.find(spell => spell.level > 0 && /cast$/i.test(spell.action));
+        const description = selected && wb20QuickSettings(owner).descriptions?.[selected.key];
+        if (selected && typeof wb20SpellRuleIdentity === 'function' &&
+            wb20SpellRuleIdentity(selected.name, description) === 'Magic Missile') {
+            const tab = wayBeyond20ActiveCharacterSheetTab();
+            return await wb20CastMissilesFromList({...selected, description,
+                current: () => current() && wayBeyond20ActiveCharacterSheetTab() === tab});
+        }
         await wb20QuickVisitSpells(async()=>{
             if (!current()) return false;
             const group=wb20QuickIndividualSpells(wb20QuickReadSpells()).find(item=>item.key===key);

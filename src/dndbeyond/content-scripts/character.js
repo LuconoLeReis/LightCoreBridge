@@ -7754,6 +7754,18 @@ async function wayBeyond20RunNativeSpellCast(row, action) {
     const identity = wayBeyond20NativeSpellIdentity(row);
     if (!identity) return;
     try {
+        const key = JSON.stringify([identity.name, identity.source, identity.level]);
+        const description = typeof wb20QuickSettings === "function" ? wb20QuickSettings(owner).descriptions?.[key] : "";
+        if (/(?:cast|use)$/i.test(action) && typeof wb20SpellRuleIdentity === "function" &&
+            wb20SpellRuleIdentity(identity.name, description) === "Magic Missile") {
+            const tab = wayBeyond20ActiveCharacterSheetTab();
+            const mode = /use$/i.test(action) ? "free" : "slot";
+            return await wb20CastMissilesFromList({...identity, description, mode,
+                range: row.querySelector(".ct-spells-spell__range,.ddbc-spells-spell__range")?.textContent.trim(),
+                current: () => wayBeyond20ActiveCharacterSheetTab() === tab,
+                nativeCast: wayBeyond20CommitNativeSpellCast(owner, identity, action)
+            });
+        }
         resetHijackQuickRollState();
         if (!wayBeyond20NativeSpellPaneMatches(identity)) {
             // Reuse the normal spell-name route so DDB supplies complete live rules.
@@ -7990,13 +8002,13 @@ async function wayBeyond20WaitForSpellSlotBelow(level, before, attempts, owner =
 // tab. Success means the live available count dropped; a missing or unverified control is failure.
 // `expectedAvailable` is the count shown before dispatch: if D&D Beyond already shows fewer (its own
 // cast spent the slot), nothing more is deducted.
-async function wayBeyond20SpendSpellSlot(level, { expectedAvailable = null, owner = character } = {}) {
+async function wayBeyond20SpendSpellSlot(level, { expectedAvailable = null, owner = character, allowTabSwitch = true } = {}) {
     if (owner !== character) return false;
     const previousTab = wayBeyond20ActiveCharacterSheetTab();
     const spellsTab = wayBeyond20CharacterSheetTab("Spells");
     let switchedTab = false;
     let state = wayBeyond20SpellSlotState(level);
-    if (!state && spellsTab && typeof spellsTab.click === "function") {
+    if (!state && allowTabSwitch && spellsTab && typeof spellsTab.click === "function") {
         spellsTab.click();
         switchedTab = true;
         for (let attempt = 0; attempt < 15 && !state; attempt++) {

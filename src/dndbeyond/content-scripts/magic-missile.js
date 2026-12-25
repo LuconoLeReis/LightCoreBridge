@@ -83,28 +83,44 @@ function wb20MissileApply(args, plan) {
     return true;
 }
 
-async function wb20MissilePrepare({name, source, level, nativeCast, display, damageOnly, description}) {
+async function wb20CastMissilesFromList({name, source, level, description = "", range = "", current, nativeCast, mode = "slot"}) {
+    const plan = await wb20MissilePrepare({name, source, level, description, nativeCast,
+        listCast: {current, mode}});
+    if (!plan || !plan.current()) return false;
+    const properties = {"Casting Time": "1 Action", "Range/Area": range, "Components": "V/S"};
+    const args = await buildAttackRoll(character, "spell", name, description, properties, ["1d4+1"], ["Force"], null);
+    if (!args || !plan.current() || !wb20MissileApply(args, plan)) return false;
+    args["casting-time"] = properties["Casting Time"];
+    args.components = properties.Components;
+    args.range = range;
+    wayBeyond20AttachActivationResource(args, properties, null, null, {name, rollType: "spell-attack"});
+    if (!await wayBeyond20ConfirmCastingConflicts(name, args.components, false) || !plan.current()) return false;
+    wayBeyond20CommitAfterDispatch(args, plan.commit);
+    return sendRollWithCharacter("spell-attack", args.damages[0], args);
+}
+
+async function wb20MissilePrepare({name, source, level, nativeCast, display, damageOnly, description, listCast}) {
     if (wb20SpellRuleIdentity(name,description)!=='Magic Missile' || display || damageOnly) return undefined;
     const owner=character, turn=wayBeyond20AttackActivationTurnKey();
     const originalLevel=document.querySelector('.ct-spell-caster__casting-level-current')?.textContent || '';
-    const current=()=>owner===character && turn===wayBeyond20AttackActivationTurnKey() &&
+    const current=()=>owner===character && turn===wayBeyond20AttackActivationTurnKey() && (listCast ? listCast.current() :
         (wb20SpellDisplayName(document.querySelector('.ct-spell-pane')) || wb20SpellDisplayName(document))===name &&
         wb20SpellSource(document.querySelector('.ct-spell-pane'))===source &&
-        (document.querySelector('.ct-spell-caster__casting-level-current')?.textContent || '')===originalLevel;
+        (document.querySelector('.ct-spell-caster__casting-level-current')?.textContent || '')===originalLevel);
     if (wb20MissileDialogs.has(owner)) return null;
     wb20MissileDialogs.add(owner);
     const esc=wayBeyond20EscapeFollowupText;
     const paneUse=/^use$/i.test(document.querySelector('.ct-spell-caster__casting-action > button,.ddbc-spell-caster__casting-action > button')?.textContent.trim() || '');
     const chargeControl=document.querySelector('.ct-spell-caster__casting-action-count--limited-use');
-    const chargeMode=!!chargeControl && /charge/i.test(chargeControl.parentElement.textContent);
+    const chargeMode=!listCast && !!chargeControl && /charge/i.test(chargeControl.parentElement.textContent);
     const chargeAvailable=chargeMode && /^\d+$/.test(chargeControl.textContent.trim()) ? Number(chargeControl.textContent.trim()) : null;
     let chargeOptions=[];
-    const free=paneUse;
+    const free=listCast ? listCast.mode === "free" : paneUse;
     let selected=Math.min(9,Math.max(1,level || 1)), groups=[{name:'',missiles:wb20MissileCount(selected)}];
     const pools=[];
     try {
         // Reuse the bounded native-tab visit to distinguish empty from unavailable counters.
-        if (typeof wb20QuickVisitSpells==='function') await wb20QuickVisitSpells(async()=>{
+        if (!listCast && typeof wb20QuickVisitSpells==='function') await wb20QuickVisitSpells(async()=>{
             for(let n=1;n<=9;n++) pools[n]=wayBeyond20SpellSlotState(n);
             if(chargeMode)chargeOptions=wb20MissileChargeOptions(owner,name,source);
         });
@@ -182,7 +198,7 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
                 if(owner!==character)return;
                 if(!state || state.available===0){alertify.warning('Magic Missile was sent; check its slot payment manually. No automatic slot payment was made.');return;}
                 let success=false;
-                try{success=await wayBeyond20SpendSpellSlot(selected,{owner});}catch(error){console.warn('LightCore: Magic Missile slot payment could not be verified',error);}
+                try{success=await wayBeyond20SpendSpellSlot(selected,{owner,allowTabSwitch:!listCast});}catch(error){console.warn('LightCore: Magic Missile slot payment could not be verified',error);}
                 if(!success)alertify.warning('Magic Missile was sent, but slot payment was not verified. Check the counter; do not cast again to retry payment.');
             })();
             return {...allocation,current,commit};

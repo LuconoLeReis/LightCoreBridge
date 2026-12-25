@@ -46,7 +46,7 @@ module.exports=async(page,root,src,fn)=>{
  await page.evaluate(()=>{cleanupMissiles();var realExecute=execute;execute=(...args)=>window.missileCast=realExecute(...args);window.nativeButtonClicks=0;document.querySelector('.ct-spell-caster__casting-action button').onclick=()=>{nativeButtonClicks++;document.querySelector('[data-level="1"]').click();};wayBeyond20InstallNativeSpellCasting();});
  await page.locator('.ct-spell-caster__casting-action button').click();await page.locator('.wb20-missile-form').waitFor();await finish(false);assert.deepEqual(await page.evaluate(()=>[nativeButtonClicks,wayBeyond20SpellSlotState(1).available,missilePackets.length]),[0,4,0]);cases++;
  for(const name of ['wayBeyond20SpellRowLevel','wayBeyond20NativeSpellIdentity','wayBeyond20NativeSpellPaneMatches','wayBeyond20CommitNativeSpellCast','wayBeyond20RunNativeSpellCast'])await page.addScriptTag({content:fn(src,name)});
- await page.evaluate(()=>{cleanupMissiles();var nativeHeader=document.createElement('div');nativeHeader.className='ct-sidebar__header';nativeHeader.append(document.querySelector('.ct-sidebar__header-parent'),document.querySelector('.ct-sidebar__heading'));document.querySelector('.ct-spell-pane').prepend(nativeHeader);window.resetHijackQuickRollState=()=>{};var row=document.createElement('div');row.className='ct-spells-spell';row.dataset.level='3';row.innerHTML='<span class="ct-spell-name">Magic Missile</span><span class="ct-spells-spell__meta">Wizard</span><div class="ct-spells-spell__action"><button id="native-missile-upcast">1stCast</button></div>';row.querySelector('.ct-spell-name').onclick=()=>document.querySelector('.ct-spell-caster__casting-level-current').textContent='3rd Level';row.querySelector('button').onclick=()=>{nativeButtonClicks++;document.querySelector('[data-level="3"]').click();};document.body.append(row);});
+ await page.evaluate(()=>{cleanupMissiles();var nativeHeader=document.createElement('div');nativeHeader.className='ct-sidebar__header';nativeHeader.append(document.querySelector('.ct-sidebar__header-parent'),document.querySelector('.ct-sidebar__heading'));document.querySelector('.ct-spell-pane').prepend(nativeHeader);window.resetHijackQuickRollState=()=>{};const directCast=wb20CastMissilesFromList;wb20CastMissilesFromList=(...args)=>window.missileCast=directCast(...args);var row=document.createElement('div');row.className='ct-spells-spell';row.dataset.level='3';row.innerHTML='<span class="ct-spell-name">Magic Missile</span><span class="ct-spells-spell__meta">Wizard</span><div class="ct-spells-spell__action"><button id="native-missile-upcast">1stCast</button></div>';row.querySelector('.ct-spell-name').onclick=()=>document.querySelector('.ct-spell-caster__casting-level-current').textContent='3rd Level';row.querySelector('button').onclick=()=>{nativeButtonClicks++;document.querySelector('[data-level="3"]').click();};document.body.append(row);});
  await page.locator('#native-missile-upcast').click();await page.locator('.wb20-missile-form').waitFor();assert.match(await page.locator('.wb20-missile-count').innerText(),/^5 missiles/);await finish();assert.deepEqual(await page.evaluate(()=>[nativeButtonClicks,wayBeyond20SpellSlotState(1).available,wayBeyond20SpellSlotState(3).available,missilePackets[0].damages]),[0,4,3,['5d4+5']]);cases++;
  // DDB can open a base-level spell body beside its sidebar header even when
  // the Spells list action requested an upcast. Keep its selected slot.
@@ -58,7 +58,8 @@ module.exports=async(page,root,src,fn)=>{
   header.querySelector('.ct-sidebar__header-parent').textContent='Bard • Magical Secrets';
   const button=document.querySelector('#native-missile-upcast'), row=button.closest('.ct-spells-spell');
   row.querySelector('.ct-spells-spell__meta').innerHTML='<span>Bard</span><span>Magical Secrets</span>';
-  row.querySelector('.ct-spell-name').onclick=()=>{};
+  window.spellDetailsOpened=0;
+  row.querySelector('.ct-spell-name').onclick=()=>spellDetailsOpened++;
  });
  await page.locator('#native-missile-upcast').click();
  await page.locator('.wb20-missile-form').waitFor({timeout:2500});
@@ -66,10 +67,46 @@ module.exports=async(page,root,src,fn)=>{
  assert.match(await page.locator('.wb20-missile-count').innerText(),/^5 missiles/);
  await finish();
  assert.deepEqual(await page.evaluate(()=>[nativeButtonClicks,wayBeyond20SpellSlotState(1).available,wayBeyond20SpellSlotState(3).available,missilePackets[0].damages]),[0,4,3,['5d4+5']]);cases++;
+ assert.equal(await page.evaluate(()=>spellDetailsOpened),0);
  await page.evaluate(()=>{
   const pane=document.querySelector('.ct-spell-pane'), sidebar=pane.parentElement;
   pane.prepend(sidebar.querySelector('.ct-sidebar__header'));sidebar.before(pane);sidebar.remove();
   document.querySelector('#native-missile-upcast').closest('.ct-spells-spell').remove();
+ });
+ // The real combined Actions entry uses its current-session spell list without
+ // switching tabs, opening a sidebar, or requiring a preliminary Cast dialog.
+ await page.addScriptTag({path:path.join(root,'src/dndbeyond/content-scripts/quick-list.js')});
+ await page.evaluate(()=>{
+  cleanupMissiles();
+  const get=owner.getSetting;
+  owner.getSetting=(key,fallback)=>key==='waybeyond20-all-actions'?true:get(key,fallback);
+  window.wayBeyond20RefreshCombinedActions=()=>{};
+  window.wb20QuickVisitSpells=()=>{throw Error('Magic Missile must stay on Actions');};
+  wb20QuickSession().spells=[{name:'Magic Missile',source:'BardMagical Secrets',level:1,action:'Cast',time:'1 Action',cost:'action',range:'120 ft.'}];
+  document.querySelector('.ct-sidebar__heading').remove();
+  document.querySelector('.ct-spell-pane').classList.remove('ct-spell-pane');
+  window.missileCast=wb20QuickCastIndividual(wb20QuickIndividualSpells()[0].key);
+ });
+ await page.locator('.wb20-missile-form').waitFor({timeout:2500});
+ await page.locator('[name="slot"]').selectOption('3');
+ await finish();
+ assert.deepEqual(await page.evaluate(()=>[wayBeyond20SpellSlotState(1).available,wayBeyond20SpellSlotState(3).available,missilePackets[0].damages]),[4,3,['5d4+5']]);cases++;
+ await page.evaluate(()=>{
+  window.detachedSlots=document.querySelector('#slots');
+  detachedSlots.remove();advisory='proceed';warnings=[];missilePackets=[];
+  window.missileCast=wb20QuickCastIndividual(wb20QuickIndividualSpells()[0].key);
+ });
+ await page.locator('.wb20-missile-form').waitFor({timeout:2500});
+ await finish();
+ assert.deepEqual(await page.evaluate(()=>missilePackets[0].damages),['3d4+3']);
+ assert.ok(await page.evaluate(()=>warnings.some(w=>/No automatic slot payment was made/.test(w))));cases++;
+ // Recreate the existing pane fixture for tests of sidebar-specific features.
+ await page.evaluate(()=>{
+  document.body.append(detachedSlots);
+  const body=document.querySelector('.ct-spell-caster__casting-level-current').parentElement;
+  body.classList.add('ct-spell-pane');
+  body.querySelector('.ct-sidebar__header').insertAdjacentHTML('beforeend','<div class="ct-sidebar__heading"><span class="ct-spell-name">Magic Missile</span></div>');
+  window.wb20QuickVisitSpells=async fn=>fn();
  });
  // Native modern display-name customization: no original-name alias in Notes.
  await page.evaluate(()=>{cleanupMissiles();var label=document.querySelector('.ct-sidebar__heading .ct-spell-name');label.className='styles_spellName__fixture';label.innerHTML='Starlight Signals<span data-tooltip-content="Spell is Customized">*</span>';document.querySelector('.ct-spell-detail__description').textContent='You create three glowing darts of magical force. Each dart strikes a creature of your choice that you can see within range. A dart deals 1d4 + 1 Force damage to its target. The darts all strike simultaneously, and you can direct them to hit one creature or several. The spell creates one more dart for each spell slot level above 1.';window.missileCast=execute('ct-spell-pane');});
