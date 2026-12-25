@@ -1,3 +1,9 @@
+# LightCore Bridge 1.73.143 / 2.20.275
+
+Player test build. Corrects the next-round refresh after New Turn is pressed during your tracked turn, including when no repeated tracker report arrives. Roll20, Foundry and TaleSpire use the same fix. This replaces withdrawn test build 142.
+
+The new turn behavior has automated coverage only, not live VTT acceptance. Native familiar linking to Extras is not confirmed live. Shared session tracking, Discord turn relay and the End Turn button are not included. Discord peer rolls require service setup and enrollment, which are not ready. Roll20 and TaleSpire still have two-combatant and rapid-step direction limitations; New Turn remains the manual workaround. Update the TaleSpire companion and helper together to 1.1.6, keeping local-config.js.
+
 # LightCore Bridge 1.73.142 / 2.20.274
 
 This is a player test build, not a stable release. The new turn behavior has automated coverage only; live VTT acceptance is pending. Native familiar linking to Extras is not confirmed live. Shared session tracking, Discord turn relay and an End Turn button are not included. Existing Discord peer-roll functionality requires the session service and enrollment, which are not ready for this test.

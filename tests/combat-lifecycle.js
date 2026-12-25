@@ -321,6 +321,16 @@ const cases = {
             const number=s.state().localTurnNumber,key=s.wayBeyond20AttackActivationTurnKey();
             go(1);go(1);assert.deepEqual(plain(s.actions()),[0,0,0],vtt);
             assert.equal(s.state().localTurnNumber,number);assert.equal(s.wayBeyond20AttackActivationTurnKey(),key);
+            // That turn ends. The next own turn must refresh, with or without a restatement.
+            for(const restated of [true,false]) {
+                if(!restated){s.wayBeyond20StartNewTurn();s.spend();}
+                const used=s.wayBeyond20AttackActivationTurnKey();
+                if(vtt==='fvtt') for(const [r,i] of restated?[[1,2],[2,0],[2,1]]:[[2,2],[3,0],[3,1]])
+                    s.wayBeyond20ResetTurnResourcesFromRoll20({active:true,tokenId:ids[i],tokenName:i===1?'Hero':ids[i],turnKey:['c1',r,i,ids[i]].join('|'),targets:[]},'Foundry');
+                else {go(2);go(0);go(1);}
+                assert.deepEqual(plain(s.actions()),[1,1,1],vtt+' next own turn refreshes');
+                assert.notEqual(s.wayBeyond20AttackActivationTurnKey(),used);
+            }
         }
     },
     'sheet Initiative hands over as turn 1 for each tabletop': async () => {

@@ -11789,6 +11789,13 @@ function wb20ApplyTurnEconomy(state, effects, { back = false, wasOwn = false, is
         return next;
     }
     if (!changed) return state;
+    if (!back && wasOwn && !isOwn && backup?.manual) {
+        // New Turn was pressed during the tracked own turn, which has now ended.
+        // The next own turn is a new one and must refresh.
+        const next = { ...state, turnEconomyBackup: { ...backup } };
+        delete next.turnEconomyBackup.manual;
+        return next;
+    }
     if (back) return wasOwn && !isOwn ? wb20RollbackTurnEconomy(state) : state;
     if (!isOwn) return state;
     // The first own turn handed over from sheet Initiative is still turn 1.
