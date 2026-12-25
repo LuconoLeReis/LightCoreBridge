@@ -1,3 +1,7 @@
+# LightCore Bridge 1.73.145 / 2.20.277
+
+Magic Missile now recognizes the same casting source when D&D Beyond inserts a bullet between its labels in the spell sidebar. This applies to the native spell list and the combined Actions list.
+
 # LightCore Bridge 1.73.144 / 2.20.276
 
 Fixes the Magic Missile cast handoff when the Spells list and the sidebar format the source differently, or when the sidebar opens at the base level after an upcast was selected. The allocation dialog starts at the selected level and pays that slot once after a successful cast.

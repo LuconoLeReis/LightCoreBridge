@@ -7699,7 +7699,8 @@ function wayBeyond20NativeSpellPaneMatches(identity, allowMissileSlot = false) {
     const name = sidebar.querySelector(".ct-sidebar__heading .ct-spell-name,.ct-sidebar__heading .ddbc-spell-name,.ct-sidebar__heading span[class*='styles_spellName']");
     const header = sidebar.querySelector(".ct-sidebar__header");
     const source = header && header.querySelector(".ct-sidebar__header-parent, :scope > div:not(.ct-sidebar__header-primary)");
-    const sourceKey = value => value.replace(/\s+/g, "").toLowerCase();
+    // The list joins source badges while the sidebar separates them with a bullet.
+    const sourceKey = value => value.replace(/[\s\u2022\u00b7]+/g, "").toLowerCase();
     const spellName = name && (typeof wb20SpellDisplayName === "function" ? wb20SpellDisplayName(sidebar) : name.textContent.trim());
     if (!spellName || spellName !== identity.name ||
         (identity.source && (!source || sourceKey(source.textContent) !== sourceKey(identity.source)))) return false;

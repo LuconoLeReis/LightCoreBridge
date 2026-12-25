@@ -55,7 +55,7 @@ module.exports=async(page,root,src,fn)=>{
   const pane=document.querySelector('.ct-spell-pane'), header=pane.querySelector('.ct-sidebar__header');
   const sidebar=document.createElement('aside');sidebar.setAttribute('aria-label','Information Sidebar');
   pane.before(sidebar);sidebar.append(header,pane);
-  header.querySelector('.ct-sidebar__header-parent').textContent='Bard Magical Secrets';
+  header.querySelector('.ct-sidebar__header-parent').textContent='Bard • Magical Secrets';
   const button=document.querySelector('#native-missile-upcast'), row=button.closest('.ct-spells-spell');
   row.querySelector('.ct-spells-spell__meta').innerHTML='<span>Bard</span><span>Magical Secrets</span>';
   row.querySelector('.ct-spell-name').onclick=()=>{};
