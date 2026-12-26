@@ -77,6 +77,24 @@ module.exports=async(page,root)=>{
  await page.evaluate(()=>{character=oldOwner;saved['waybeyond20-all-actions']=false;wayBeyond20RefreshCombinedActions();});
  assert.equal(await page.getByRole('button',{name:'Use Dash',exact:true}).count(),0,'disabling removes standard rows');
  assert.ok(await page.locator('.wb20-quick-row select').count()>0,'category view returns');
+ const openManage = () => page.evaluate(()=>{wb20QuickManage(document.querySelector('#actions'));});
+ const modeToggle = page.getByRole('checkbox',{name:'All Spells and Actions',exact:true});
+ await openManage();
+ assert.equal(await modeToggle.isChecked(),false);
+ await modeToggle.check();
+ await page.locator('#prompt').getByRole('button',{name:'Cancel',exact:true}).click();
+ assert.equal(await page.evaluate(()=>saved['waybeyond20-all-actions']),false);
+ await openManage();
+ await modeToggle.check();
+ await page.locator('#prompt').getByRole('button',{name:'Save',exact:true}).click();
+ await page.getByRole('button',{name:'Use Dash',exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>saved['waybeyond20-all-actions']),true);
+ await openManage();
+ assert.equal(await modeToggle.isChecked(),true);
+ await modeToggle.uncheck();
+ await page.locator('#prompt').getByRole('button',{name:'Save',exact:true}).click();
+ assert.equal(await page.evaluate(()=>saved['waybeyond20-all-actions']),false);
+ assert.equal(await page.getByRole('button',{name:'Use Dash',exact:true}).count(),0);
  assert.deepEqual(await page.evaluate(()=>({casts:casts.length,payments:slotPayments})),{casts:3,payments:1},'render/toggle never activates');
  await page.evaluate(()=>{
   saved['waybeyond20-all-actions']=true;

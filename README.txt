@@ -1,5 +1,5 @@
-LIGHTCORE BRIDGE 1.73.148
-Browser build: 2.20.280
+LIGHTCORE BRIDGE 1.73.149
+Browser build: 2.20.281
 PLAYER TEST BUILD: live acceptance is pending.
 
 START HERE: INSTALL OR UPDATE
@@ -29,7 +29,7 @@ THE ZIP LAYOUT
 This download has no enclosing folder. Its manifest.json is at the ZIP root. Extract into the folder Chrome will load. The ZIP itself is only a download and does not install the extension. INSTALL.html contains the same illustrated guide and can be opened locally.
 
 WHAT CHANGED IN THIS UPDATE
-Magic Missile reads the current regular spell slots from Actions. An accepted cast spends one slot at the selected level through the D&D Beyond sheet without opening Spells.
+Actions > Manage includes the All Spells and Actions setting. Magic Missile reads the current regular spell slots from Actions. An accepted cast spends one slot at the selected level through the D&D Beyond sheet without opening Spells.
 
 CONNECTIONS
 Connect D&D Beyond to local rolling, Roll20, Foundry VTT, TaleSpire or optional Discord roll output. A VTT is not required. Existing protocol/storage names and installed folders remain compatible. Disable a duplicate Beyond20/WayBeyond20 extension so both do not process the same roll.

@@ -11,9 +11,9 @@ function wb20QuickSettings(owner = character) {
     } catch (_) { return {}; }
 }
 
-function wb20QuickSave(patch, owner = character) {
+function wb20QuickSave(patch, owner = character, settings = {}) {
     if (owner !== character) return;
-    owner.mergeCharacterSettings({"waybeyond20-quick-list": JSON.stringify({...wb20QuickSettings(owner), ...patch})},
+    owner.mergeCharacterSettings({...settings, "waybeyond20-quick-list": JSON.stringify({...wb20QuickSettings(owner), ...patch})},
         () => { if (owner === character) wayBeyond20RefreshCombinedActions(); });
 }
 
@@ -764,6 +764,8 @@ async function wb20QuickManage(root) {
     const escape = wayBeyond20EscapeFollowupText;
     try {
         let draft = wb20QuickSettings();
+        const initialAllActions = wb20QuickAllActionsEnabled();
+        let allActions = initialAllActions;
         for (;;) {
             const entries = Array.from(new Map((root._wb20QuickEntries || []).map(entry => [wb20QuickRowKey(entry), entry])).entries());
             const categories = spell => ['<option value="">Use detected category: ' + escape(wb20QuickClassify(spell).join(', ')) + '</option>', ...wb20QuickCategories.map(value => `<option>${value}</option>`)].join("");
@@ -778,7 +780,10 @@ async function wb20QuickManage(root) {
                 `<label>Range<input name="custom-${index}-range" maxlength="60" value="${escape(item.range || "")}"></label>` +
                 `<label>Notes<input name="custom-${index}-notes" maxlength="240" value="${escape(item.notes || "")}"></label>` +
                 (index === "new" ? "" : `<label><input type="checkbox" name="remove-${index}">Remove this custom line</label>`) + "</fieldset>";
-            const html = '<form class="wb20-quick-manager"><p>' + (wb20QuickAllActionsEnabled() ? 'All available spells and standard actions appear automatically. Uncheck entries you want to hide.' : 'Only damage/attack and healing spell rows appear by default. Check any other categories you want to add.') + ' Nothing is removed from your character sheet. Identical equipped weapon copies appear once. Their native inventory entries are retained; identical entries share a visibility choice.</p>' +
+            const html = '<form class="wb20-quick-manager">' +
+                `<label><input type="checkbox" name="all-spells-actions"${allActions ? " checked" : ""}>All Spells and Actions</label>` +
+                '<p>Show each available spell and standard actions like Dash and Grapple on this character’s Actions tab. Turn off to use spell categories.</p><p>' +
+                'Uncheck entries below to hide them. Nothing is removed from your character sheet. Identical equipped weapon copies appear once and share a visibility choice.</p>' +
                 '<label><input type="checkbox" name="refresh-spells">Refresh spells from the current Spells tab when saving</label>' +
                 '<div class="wb20-quick-checks">' + entries.map(([key, entry], index) =>
                     `<label><input type="checkbox" name="visible-${index}"${wb20QuickIsHidden(entry, draft) ? "" : " checked"}>${escape(entry.name)} <small>${escape(({action:"Action",bonusAction:"Bonus Action",reaction:"Reaction",special:"Free/Special",extended:"Longer/other casting time"})[entry.cost] || entry.cost)}</small></label>`).join("") + "</div>" +
@@ -798,6 +803,7 @@ async function wb20QuickManage(root) {
                 (draft.custom || []).map(customFields).join("") + customFields(draft.newCustom || {}, "new") + "</details></form>";
             const response = await dndbeyondDiceRoller._prompter.prompt("Manage quick list", html, "Save", "Cancel");
             if (!response || owner !== character) return;
+            allActions = response.find('[name="all-spells-actions"]').prop("checked") === true;
             const nextHidden = new Set(draft.hidden || []);
             const nextShown = new Set(draft.shown || []);
             entries.forEach(([key], index) => {
@@ -824,7 +830,8 @@ async function wb20QuickManage(root) {
                 alertify.warning("Custom lines need a name and supported dice formula (maximum 100 dice, 240 characters). See the formula examples. Maximum 50 custom lines.");
                 continue;
             }
-            wb20QuickSave({hidden:draft.hidden, shown:draft.shown, categories:draft.categories, custom:draft.custom}, owner);
+            const settings = allActions === initialAllActions ? {} : {"waybeyond20-all-actions": allActions};
+            wb20QuickSave({hidden:draft.hidden, shown:draft.shown, categories:draft.categories, custom:draft.custom}, owner, settings);
             if (response.find('[name="refresh-spells"]').prop("checked")) {
                 await wb20QuickVisitSpells(() => true);
                 if (owner === character) wayBeyond20RefreshCombinedActions();

@@ -1,3 +1,7 @@
+# LightCore Bridge 1.73.149 / 2.20.281
+
+Open Actions > Manage to turn All Spells and Actions on or off for the current character. The switch also remains in LightCore Settings.
+
 # LightCore Bridge 1.73.148 / 2.20.280
 
 Magic Missile reads regular spell slots from the current D&D Beyond sheet while Actions stays open. An accepted cast requests one slot at the chosen level through the same D&D Beyond action used by its slot tracker.
