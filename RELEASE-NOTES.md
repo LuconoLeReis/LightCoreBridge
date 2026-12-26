@@ -1,3 +1,13 @@
+# LightCore Bridge 1.73.152 / 2.20.284
+
+On the D&D Beyond character sheet, hover over LightCore and choose Workbench to open harvesting and crafting in a new tab. Workbench is also at the top of Quick settings.
+
+# LightCore Bridge 1.73.151 / 2.20.283
+
+- In LightCore Settings, open Heliana’s harvesting and crafting. Load the tables from your D&D Beyond copy of Part 1.
+- Start with a recipe, your saved parts, or a defeated creature. See component requirements, select the harvest order, add helpers, and roll checks. Keep recovered components in My parts.
+- Manufacturing, enchanting, forging and cooking show the required work time and checks. Read reference tables in the workbench and roll on tables with a complete die range.
+
 # LightCore Bridge 1.73.150 / 2.20.282
 
 Find Familiar shows separate temporary and permanent dismissal controls. A familiar in its pocket dimension keeps a dimmed, selectable Actions button and shows Reappear from pocket dimension with its 30 ft. range.

@@ -33,6 +33,8 @@ function fn(name){
             function wayBeyond20GetTurnTrackerState(){return state;}
             function wayBeyond20ScheduleActiveEffectBadgeRefresh(){refreshes++;}
             function wayBeyond20OpenCombatWindow(){throw Error('Must not change combat');}
+            var openedPages=[];
+            function alertSettings(page){openedPages.push(page);}
             var alertify={message:text=>notices.push(text),warning:text=>notices.push(text)};
             var dndbeyondDiceRoller={_prompter:{prompt:(title,html,yes,no)=>new Promise(resolve=>{
                 const host=document.getElementById('prompt');host.innerHTML='<h2>'+title+'</h2>'+html;
@@ -59,11 +61,14 @@ function fn(name){
         await page.waitForFunction(()=>notifications.length===2);
         assert.deepEqual(await page.evaluate(()=>settings['vtt-tab']),{id:0,title:null,vtt:'roll20'});
         const buttons=page.locator('.wb20-hotkeys-grid > button');
-        assert.deepEqual(await buttons.allTextContents(),['Link My Token','Combat Window','Use Super Disadvantage','Use Super Advantage']);
-        assert.equal(await buttons.nth(3).getAttribute('aria-pressed'),'true');
+        assert.deepEqual(await buttons.allTextContents(),['Link My Token','Combat Window','Workbench','Use Super Disadvantage','Use Super Advantage']);
+        assert.equal(await buttons.nth(4).getAttribute('aria-pressed'),'true');
+        await page.getByRole('button',{name:'Workbench',exact:true}).press('Enter');
+        assert.deepEqual(await page.evaluate(()=>openedPages),['heliana.html']);
         const sizes=await buttons.evaluateAll(nodes=>nodes.map(node=>[node.offsetWidth,node.offsetHeight]));
         assert.ok(sizes[0][0]>0 && sizes[0][1]>0);
-        for(const size of sizes)assert.deepEqual(size,sizes[0]);
+        for(const size of [sizes[1],sizes[3],sizes[4]])assert.deepEqual(size,sizes[0]);
+        assert.ok(sizes[2][0]>sizes[0][0],'Workbench spans the menu');
         for(const [surface,ink] of [['rgb(20, 24, 28)','rgb(245, 245, 245)'],['rgb(252, 251, 250)','rgb(25, 25, 25)']]){
             await page.locator('.beyond20-hotkeys-list').evaluate((node,[surface,ink])=>{
                 node.style.setProperty('--wb20-header-surface',surface);

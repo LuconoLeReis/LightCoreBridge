@@ -43,7 +43,8 @@ const DNDBEYOND_CHARACTER_PAGE_DEPS = [
 ];
 
 const SRC_FILES = {
-    heliana: ["src/heliana/rules.js", "src/heliana/workbench.js"],
+    heliana: ["src/heliana/rules.js", "src/heliana/catalog.js", "src/heliana/workbench.js", "src/heliana/guided.js"],
+    heliana_catalog: ["src/common/sandbox-header.js", "src/heliana/rules.js", "src/heliana/catalog.js", "src/heliana/catalog-source.js", "src/common/sandbox-footer.js"],
     background: [
         "src/common/constants.js",
         "src/common/utils.js",

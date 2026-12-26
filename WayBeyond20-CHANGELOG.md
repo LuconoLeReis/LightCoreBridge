@@ -1,3 +1,11 @@
+# LightCore Bridge 1.73.152 / 2.20.284
+
+Added a Workbench shortcut to the D&D Beyond character sheet’s LightCore menu and to LightCore Quick settings.
+
+# LightCore Bridge 1.73.151 / 2.20.283
+
+Added a guided Heliana workbench with recipe and component pickers from the D&D Beyond library, a local parts list, ordered harvesting, helper and crafter controls, and built-in rolls for harvesting and crafting.
+
 # LightCore Bridge 1.73.150 / 2.20.282
 
 Find Familiar shows separate temporary and permanent dismissal controls. A familiar in its pocket dimension keeps a dimmed, selectable Actions button and shows Reappear from pocket dimension with its 30 ft. range.

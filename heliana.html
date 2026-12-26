@@ -11,8 +11,115 @@
 <main>
   <p class="brand">LightCore Bridge</p>
   <h1>Harvesting and crafting</h1>
-  <p>Use the component and recipe entries from <cite>Heliana’s Guide to Monster Hunting, Part 1</cite>. Enter completed check totals to resolve the outcome.</p>
+  <p id="book-status" role="status">Load the tables from your D&D Beyond copy of <cite>Heliana’s Guide to Monster Hunting, Part 1</cite>.</p>
+  <button type="button" id="load-book">Load book tables</button>
+  <datalist id="heliana-metatags"></datalist>
 
+  <div id="guided" hidden>
+    <nav class="workbench-nav" aria-label="Choose where to start">
+      <button type="button" data-guide="recipe">I want to make something</button>
+      <button type="button" data-guide="stock">I have parts</button>
+      <button type="button" data-guide="harvest">I want to harvest a creature</button>
+    </nav>
+    <section id="guide-stock" hidden>
+      <h2>My parts</h2>
+      <div class="fields">
+        <label>Component <select id="stock-component"></select></label>
+        <label>Quantity <input id="stock-count" type="number" min="1" max="99" value="1"></label>
+        <label>Source creature or metatag (optional) <input id="stock-origin" list="heliana-metatags" maxlength="80"></label>
+        <button type="button" id="add-stock">Add to my parts</button>
+      </div>
+      <div id="stock-lots"></div>
+      <p id="stock-status" role="status"></p>
+      <button type="button" data-guide="recipe">Find what I can make</button>
+    </section>
+    <section id="guide-recipe" hidden>
+      <h2>Choose what to make</h2>
+      <div class="fields">
+        <label>Show <select id="recipe-filter">
+          <option value="all">All recipes</option>
+          <option value="owned">I have the listed components</option>
+          <option value="partial">I have some ingredients</option>
+          <option value="mundane">Mundane gear</option>
+          <option value="magic">Magic items</option>
+          <option value="meal">Meals</option>
+        </select></label>
+        <label>Find a recipe <input id="recipe-search" type="search" maxlength="120"></label>
+        <label>Recipe <select id="recipe-choice"></select></label>
+      </div>
+      <label><input type="checkbox" id="metatag-rule"> Require the book’s source creature tags</label>
+      <div id="recipe-plan"></div>
+      <form id="guided-craft" hidden>
+        <div class="fields">
+          <label>Method <select name="route"></select></label>
+          <label id="guided-tool">Tool <select name="tool"></select></label>
+          <label id="guided-base">Base item <select name="base"></select></label>
+          <label id="guided-essence">Essence <select name="essence"></select></label>
+          <label id="guided-cook-dc" hidden>Cooking DC <select name="cookDC">
+            <option value="25">25 (recipe table)</option>
+            <option value="24">24 (chapter overview)</option>
+          </select></label>
+        </div>
+        <div id="guided-steps" aria-live="polite"></div>
+        <label id="hard-material"><input type="checkbox" name="difficult"> GM option: difficult material (+5 Manufacturing DC)</label>
+        <label><input type="checkbox" name="ready"> We have the listed ingredients, tools and facilities, and the work time is complete</label>
+        <div id="guided-crafters"></div>
+        <button type="button" id="guided-add-crafter">Add crafter</button>
+        <div id="kitchen-helper" hidden>
+          <h3>Cooking helper</h3>
+          <div id="kitchen-helpers"></div>
+          <button type="button" id="add-kitchen-helper">Add helper</button>
+        </div>
+        <button type="submit">Roll crafting checks</button>
+        <output id="guided-craft-result"></output>
+      </form>
+    </section>
+    <section id="guide-harvest" hidden>
+      <h2>Harvest a creature</h2>
+      <form id="guided-harvest">
+        <div class="fields">
+          <label>Creature type <select name="type"></select></label>
+          <label>Size <select name="size"></select></label>
+          <label>Challenge rating <select name="cr"></select></label>
+          <label>Source creature or metatag (optional) <input id="harvest-origin" list="heliana-metatags" maxlength="80"></label>
+        </div>
+        <div id="guided-harvest-guide"></div>
+        <p>Choose the surviving parts the GM makes available. Put the parts you need most first.</p>
+        <div class="fields">
+          <label>Available component <select id="harvest-component"></select></label>
+          <button type="button" id="guided-add-part">Add to harvest order</button>
+        </div>
+        <div id="guided-parts"></div>
+        <div class="checks">
+          <label><input name="solo" type="checkbox"> Same person assesses and carves</label>
+          <label id="guided-ritual"><input name="ritual" type="checkbox"> Use an eligible spellcasting ritual</label>
+          <label><input name="started" type="checkbox"> Began within one minute of death</label>
+          <label><input name="uninterrupted" type="checkbox" checked> Finished without interruption</label>
+        </div>
+        <div id="guided-assessment"></div>
+        <div id="guided-carving"></div>
+        <h3>Helpers</h3>
+        <div id="guided-helpers"></div>
+        <button type="button" id="guided-add-helper">Add helper</button>
+        <button type="submit">Roll harvesting checks</button>
+        <output id="guided-harvest-result"></output>
+        <button type="button" id="save-loot" hidden>Keep recovered parts</button>
+      </form>
+    </section>
+    <details id="guided-reference">
+      <summary>Book tables and optional rules</summary>
+      <p>Use these tables for quirks, special ingredients and optional rules. The GM chooses which rules apply to the session.</p>
+      <div class="fields">
+        <label>Table <select id="reference-table"></select></label>
+        <button type="button" id="roll-reference" hidden>Roll on this table</button>
+      </div>
+      <output id="reference-result"></output>
+      <div id="reference-rows"></div>
+    </details>
+  </div>
+
+  <details id="manual-workbench">
+    <summary>Custom entries and older drafts</summary>
   <form id="harvest">
     <h2>Harvest a creature</h2>
     <p><a href="https://www.dndbeyond.com/sources/dnd/hgtmh1/harvesting" target="_blank" rel="noopener">Open Harvesting and component tables in D&D Beyond</a></p>
@@ -101,6 +208,7 @@
     </div>
     <output id="craft-result"></output>
   </form>
+  </details>
 </main>
 </body>
 </html>

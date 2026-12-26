@@ -537,9 +537,9 @@ function wb20DeliverCompletedRoll(request, sender, respond) {
 
 function onMessage(request, sender, sendResponse, recoveryChecked = false) {
     if (typeof lcSyncHostHandle === "function" && lcSyncHostHandle(request, sender, sendResponse)) return true;
-    // Opening settings must work even while worker settings are still loading.
+    // Extension pages can open while worker settings are still loading.
     if (request.action === 'wb20-open-settings-tab') {
-        if (sender.id !== chrome.runtime.id || !['popup.html', 'options.html'].includes(request.page)) {
+        if (sender.id !== chrome.runtime.id || !['popup.html', 'options.html', 'heliana.html'].includes(request.page)) {
             sendResponse({ok:false}); return false;
         }
         const source = sender.tab?.id;
@@ -547,7 +547,8 @@ function onMessage(request, sender, sendResponse, recoveryChecked = false) {
         for (const key of ['surface', 'text', 'accent'])
             if (typeof request.theme?.[key] === 'string' && request.theme[key].length < 100)
                 theme[key] = request.theme[key];
-        const url = chrome.runtime.getURL(request.page) +
+        const pageUrl = chrome.runtime.getURL(request.page);
+        const url = request.page === 'heliana.html' ? pageUrl : pageUrl +
             (Number.isInteger(source) ? '?sourceTab=' + source : '') +
             '#wb20-theme=' + encodeURIComponent(JSON.stringify(theme));
         chrome.tabs.create({url, active:true}, tab => {

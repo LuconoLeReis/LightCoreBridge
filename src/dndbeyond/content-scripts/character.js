@@ -5383,7 +5383,9 @@ function wayBeyond20InjectCombatMenuAction(popup = $(".beyond20-hotkeys-list").f
         $("<button type='button'>").addClass("waybeyond20-link-token-menu")
             .text("Link My Token").on("click", wayBeyond20ChooseRoll20Token),
         $("<button type='button'>").addClass("waybeyond20-open-combat-menu")
-            .text("Combat Window").on("click", wayBeyond20OpenCombatWindow)
+            .text("Combat Window").on("click", wayBeyond20OpenCombatWindow),
+        $("<button type='button'>").addClass("wb20-open-workbench")
+            .text("Workbench").on("click", () => alertSettings("heliana.html", "Workbench"))
     );
     for (const [modifier, name] of [
         ["super_disadvantage", "Use Super Disadvantage"],

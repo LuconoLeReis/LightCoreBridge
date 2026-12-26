@@ -1685,6 +1685,7 @@ span.dice-roll.beyond20-tooltip-content {
 .wb20-hotkeys-grid > button:is(:hover, :focus-visible) {
     background: color-mix(in srgb, var(--wb20-hotkeys-ink) 12%, var(--wb20-hotkeys-surface));
 }
+.wb20-hotkeys-grid > .wb20-open-workbench { grid-column: 1 / -1; }
 .wb20-hotkeys-grid > button:is(:active, [aria-pressed="true"]) {
     background: color-mix(in srgb, var(--wb20-hotkeys-ink) 23%, var(--wb20-hotkeys-surface));
 }

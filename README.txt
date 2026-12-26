@@ -1,6 +1,5 @@
-LIGHTCORE BRIDGE 1.73.150
-Browser build: 2.20.282
-PLAYER TEST BUILD: live acceptance is pending.
+LIGHTCORE BRIDGE 1.73.152
+Browser build: 2.20.284
 
 START HERE: INSTALL OR UPDATE
 https://lightcore-guide.nursing-research.workers.dev
@@ -39,6 +38,6 @@ The separate TaleSpire companion/helper is not installed by this Chrome ZIP. Set
 
 SOURCE AND LICENSES
 https://github.com/LuconoLeReis/LightCoreBridge/tree/v1.73.125
-Release notes: https://github.com/LuconoLeReis/LightCoreBridge/releases/tag/v1.73.125
+Release notes: https://github.com/LuconoLeReis/LightCoreBridge/releases/latest
 Build: npm ci, npm test, npm run build. Package: npm run package:lightcore.
 LICENSE, LICENSE.MIT and Beyond20 attribution are retained. LightCore Bridge derives from Beyond20.

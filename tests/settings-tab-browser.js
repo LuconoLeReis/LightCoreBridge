@@ -20,7 +20,7 @@ window.chrome={runtime:{id:'fixture',getURL:p=>location.origin+'/'+p,getManifest
   context.on('page',p=>p.on('pageerror',e=>{errors.push(e.message);console.error('PAGE ERROR',e.stack);}));
   await context.route(origin+'/**',route=>{
    const n=new URL(route.request().url()).pathname.slice(1);
-   if(n==='sheet')return route.fulfill({contentType:'text/html',body:`<body style="background:rgb(35,36,38);color:rgb(240,241,242)"><button onclick="alertQuickSettings()">WB20</button>${boot}<script src="/src/common/utils.js"></script></body>`});
+   if(n==='sheet')return route.fulfill({contentType:'text/html',body:`<body style="background:rgb(35,36,38);color:rgb(240,241,242)"><button onclick="alertQuickSettings()">WB20</button><button onclick="alertSettings('heliana.html','Workbench')">Workbench</button>${boot}<script src="/src/common/utils.js"></script></body>`});
    const p=path.join(root,n.startsWith('src/')?n:'build/chrome/'+n);
    if(!fs.existsSync(p))return route.fulfill({status:404,body:''});
    let body=fs.readFileSync(p);if(n.endsWith('.html'))body=body.toString().replace('<head>','<head>'+boot);
@@ -38,6 +38,13 @@ window.chrome={runtime:{id:'fixture',getURL:p=>location.origin+'/'+p,getManifest
   let rejected;listener({action:'wb20-open-settings-tab',page:'https://other.test'}, {id:'fixture'}, r=>rejected=r);assert.equal(rejected.ok,false);
   listener({action:'wb20-open-settings-tab',page:'popup.html'},{id:'foreign'},r=>rejected=r);assert.equal(rejected.ok,false);
   const sheet=await context.newPage();await sheet.goto(origin+'/sheet');
+  const workbenchOpened=context.waitForEvent('page');
+  await sheet.getByRole('button',{name:'Workbench',exact:true}).click();
+  const workbench=await workbenchOpened;
+  await workbench.waitForURL(origin+'/heliana.html');
+  await workbench.getByRole('heading',{name:'Harvesting and crafting',exact:true}).waitFor();
+  assert.equal(sheet.url(),origin+'/sheet');
+  await workbench.close();
   for(let i=0;i<2;i++){
    const opened=context.waitForEvent('page');await sheet.getByRole('button',{name:'WB20',exact:true}).click();const p=await opened;
    await p.getByRole('searchbox',{name:'Find a setting'}).waitFor();await p.getByText('Original character',{exact:true}).waitFor({state:'attached'});
@@ -46,6 +53,13 @@ window.chrome={runtime:{id:'fixture',getURL:p=>location.origin+'/'+p,getManifest
    assert.equal(await p.evaluate(()=>writes),0,'opening changes no settings');
    assert.equal(await p.evaluate(()=>getComputedStyle(document.body).color),'rgb(240, 241, 242)');
    assert.equal(await p.evaluate(()=>sent.find(m=>m.action==='get-character')?.id),7,'source preserved despite other active sheet');
+   if(i===0){
+    const workbenchLink=context.waitForEvent('page');
+    await p.getByRole('link',{name:'Workbench',exact:true}).click();
+    const linked=await workbenchLink;
+    await linked.waitForURL(origin+'/heliana.html');
+    await linked.close();
+   }
    await p.getByText('More Options',{exact:true}).click();await p.waitForURL('**/options.html*');
    await p.getByRole('searchbox',{name:'Find a setting'}).waitFor();
    assert.equal(await p.evaluate(()=>writes),0);assert.equal(sheet.isClosed(),false);await p.close();

@@ -17,3 +17,17 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 output { display: block; margin: .9rem 0; }
 output p { margin: .35rem 0; }
 [hidden] { display: none !important; }
+.workbench-nav { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.5rem 0; }
+.workbench-nav [aria-pressed="true"] { background: light-dark(#14594d, #a8e4d6); color: light-dark(white, #153732); }
+#guided { margin-bottom: 1.5rem; }
+#guided select { max-width: min(27rem, 78vw); }
+#recipe-choice { min-width: min(18rem, 78vw); }
+#recipe-plan:not(:empty), .check-card { margin: .8rem 0; padding: .5rem 1rem; border: 1px solid GrayText; border-radius: .35rem; }
+.check-card legend { padding: 0 .3rem; font-weight: 600; }
+.list-line { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .5rem 0; }
+.list-line span { min-width: min(16rem, 75vw); margin-right: .5rem; }
+details { margin-top: 1.5rem; }
+summary { cursor: pointer; }
+#reference-rows { overflow: auto; }
+#reference-rows table { border-collapse: collapse; }
+#reference-rows th, #reference-rows td { padding: .3rem .5rem; text-align: left; border: 1px solid GrayText; }
