@@ -1,3 +1,5 @@
+<img src="website/assets/lightcore-icon.png" alt="LightCore Bridge logo" width="96" height="96">
+
 # LightCore Bridge
 
 Connect your D&D Beyond character to your table.
