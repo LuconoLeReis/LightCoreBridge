@@ -106,6 +106,69 @@ module.exports=async(page,root,src,fn)=>{
  await page.evaluate(()=>missileCast);
  assert.deepEqual(await page.evaluate(()=>missilePackets[0].damages),['3d4+3']);
  assert.ok(await page.evaluate(()=>warnings.some(w=>/No automatic slot payment was made/.test(w))));cases++;
+ // Keep Actions selected and supply only the data the native Actions component
+ // receives. The production content script and page broker exchange real events.
+ const broker=fs.readFileSync(path.join(root,'src/dndbeyond/page-scripts/message-broker.js'),'utf8');
+ const begin=broker.indexOf('    function b20ActionSpellSlotContext(');
+ const end=broker.indexOf('    function b20PaladinSmiteUseEntry(',begin);
+ assert.ok(begin>=0 && end>begin);
+ const utils=fs.readFileSync(path.join(root,'src/common/utils.js'),'utf8');
+ await page.addScriptTag({content:
+  'function getBrowser(){return "Chrome";}\n'+fn(utils,'sendCustomEvent')+fn(utils,'addCustomEventListener')+
+  broker.slice(begin,end)+'addCustomEventListener("WayBeyond20ActionSpellSlots", actionSpellSlots);'});
+ await page.evaluate(()=>{
+  const root=document.body.appendChild(document.createElement('div'));
+  root.id='character-tools-target';
+  owner._id='123';window.writes=[];window.slotRecords=[{level:1,used:1},{level:3,used:2}];
+  window.appEnv={characterId:123,isReadonly:false};
+  const actionsProps={isReadonly:false,ritualSpells:[],spellCasterInfo:{spellSlots:[]}};
+  window.refreshFixtureSlots=()=>{
+   actionsProps.spellCasterInfo.spellSlots=slotRecords.map(record=>({...record,available:record.level===1?4:2}));
+  };
+  refreshFixtureSlots();
+  const store={
+   getState:()=>({appEnv,character:{id:123,spellSlots:slotRecords}}),
+   dispatch:action=>{
+    writes.push(action);
+    setTimeout(()=>{
+     for(const record of slotRecords){
+      const used=action.payload['level'+record.level];
+      if(used!==undefined)record.used=used;
+     }
+     refreshFixtureSlots();
+    },20);
+   }
+  };
+  const fiber={child:{memoizedProps:{store},child:{memoizedProps:actionsProps}}};
+  root['__reactContainer$fixture']={stateNode:{current:fiber}};
+ });
+ assert.deepEqual(await page.evaluate(()=>wb20MissileActionSlots(character)),[{level:1,available:3},{level:3,available:0}]);
+ for(const outcome of ['cancel','failed','accepted']){
+  await page.evaluate(outcome=>{
+   for(const record of slotRecords)record.used=0;
+   refreshFixtureSlots();missilePackets=[];warnings=[];failCast=outcome==='failed';
+   window.missileCast=wb20QuickCastIndividual(wb20QuickIndividualSpells()[0].key);
+  },outcome);
+  await page.locator('.wb20-missile-form').waitFor();
+  assert.match(await page.locator('[name="slot"] option[value="3"]').innerText(),/2 slots left/);
+  await page.locator('[name="slot"]').selectOption('3');
+  await finish(outcome!=='cancel');
+  const accepted=outcome==='accepted';
+  assert.deepEqual(await page.evaluate(()=>({
+   damage:missilePackets.map(packet=>packet.damages),slotRecords,writes,warnings
+  })),{
+   damage:accepted?[['5d4+5']]:[],
+   slotRecords:[{level:1,used:0},{level:3,used:accepted?1:0}],
+   writes:accepted?[{type:'character.SPELL_LEVEL_SPELL_SLOTS_SET',payload:{level3:1},
+    meta:{commit:{type:'character.SPELL_LEVEL_SPELL_SLOTS_SET_COMMIT'}}}]:[],
+   warnings:[]
+  });cases++;
+ }
+ assert.equal(await page.evaluate(()=>wb20MissileActionSlots(character,3,2)),false,'stale availability is not written');
+ await page.evaluate(()=>{appEnv.isReadonly=true;});
+ assert.equal(await page.evaluate(()=>wb20MissileActionSlots(character,3,1)),null,'read-only sheet is not written');
+ assert.equal(await page.evaluate(()=>writes.length),1);cases++;
+ await page.evaluate(()=>{owner._id='fixture-owner';document.getElementById('character-tools-target').remove();});
  // Recreate the existing pane fixture for tests of sidebar-specific features.
  await page.evaluate(()=>{
   document.body.append(detachedSlots);

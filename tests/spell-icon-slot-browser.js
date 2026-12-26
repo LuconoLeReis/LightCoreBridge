@@ -8,6 +8,11 @@ const src=read('src/dndbeyond/content-scripts/character.js');
 function fn(source,name,optional=false){const a=source.search(new RegExp('^(?:async )?function '+name+'\\(','m'));if(optional && a<0)return '';assert.ok(a>=0,name);const b=source.slice(a+1).search(/^(?:(?:async )?function |const |let |var |class )/m);return source.slice(a,b<0?undefined:a+1+b);}
 (async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{
  const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ if(process.env.WB20_MAGIC_MISSILE_TEST){
+  const fixtureUrl='https://www.dndbeyond.com/characters/123';
+  await page.route(fixtureUrl,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Offline character fixture</title>'}));
+  await page.goto(fixtureUrl);
+ }
  await page.setContent(`<div class="ct-sidebar__header-parent">Sorcerer</div><div class="ct-sidebar__heading"><span class="ct-spell-name">Chromatic Orb</span></div>
  <section class="ct-spell-pane"><div class="ct-spell-detail"><div role="list"></div></div><div class="ct-spell-detail__description">Make a ranged spell attack.</div>
  <div class="ct-spell-detail__level-school-item">1st Level Evocation</div><div class="ct-spell-caster__casting-level-current">1st Level</div>

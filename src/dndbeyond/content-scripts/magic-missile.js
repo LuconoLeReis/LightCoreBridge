@@ -99,6 +99,24 @@ async function wb20CastMissilesFromList({name, source, level, description = "", 
     return sendRollWithCharacter("spell-attack", args.damages[0], args);
 }
 
+function wb20MissileActionSlots(owner, level = null, expectedAvailable = null) {
+    const characterId = String(owner._id || "");
+    if (!/^\d+$/.test(characterId) || owner !== character) return Promise.resolve(null);
+    return new Promise(resolve => {
+        const requestId = `magic-missile-slot-${Date.now()}-${Math.random()}`;
+        const finish = result => {
+            clearTimeout(timeout);
+            document.removeEventListener(...listener);
+            resolve(owner === character ? result : null);
+        };
+        const listener = addCustomEventListener("WayBeyond20ActionSpellSlotsResult", (id, result) => {
+            if (id === requestId) finish(result);
+        });
+        const timeout = setTimeout(() => finish(null), 2500);
+        sendCustomEvent("WayBeyond20ActionSpellSlots", [requestId, characterId, level, expectedAvailable]);
+    });
+}
+
 async function wb20MissilePrepare({name, source, level, nativeCast, display, damageOnly, description, listCast}) {
     if (wb20SpellRuleIdentity(name,description)!=='Magic Missile' || display || damageOnly) return undefined;
     const owner=character, turn=wayBeyond20AttackActivationTurnKey();
@@ -118,13 +136,24 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
     const free=listCast ? listCast.mode === "free" : paneUse;
     let selected=Math.min(9,Math.max(1,level || 1)), groups=[{name:'',missiles:wb20MissileCount(selected)}];
     const pools=[];
+    const readActionPools = async () => {
+        if (!listCast) return [];
+        const result = await wb20MissileActionSlots(owner);
+        return Array.isArray(result) ? result : [];
+    };
     try {
         // Reuse the bounded native-tab visit to distinguish empty from unavailable counters.
         if (!listCast && typeof wb20QuickVisitSpells==='function') await wb20QuickVisitSpells(async()=>{
             for(let n=1;n<=9;n++) pools[n]=wayBeyond20SpellSlotState(n);
             if(chargeMode)chargeOptions=wb20MissileChargeOptions(owner,name,source);
         });
-        else {for(let n=1;n<=9;n++) pools[n]=wayBeyond20SpellSlotState(n);if(chargeMode)chargeOptions=wb20MissileChargeOptions(owner,name,source);}
+        else {
+            for(let n=1;n<=9;n++) pools[n]=wayBeyond20SpellSlotState(n);
+            if(chargeMode)chargeOptions=wb20MissileChargeOptions(owner,name,source);
+            if(!pools.some(Boolean)){
+                for(const pool of await readActionPools()) pools[pool.level]=pool;
+            }
+        }
         if (!current()) return null;
         let freeChosen=free;
         for (;;) {
@@ -168,7 +197,11 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
             const allocation=wb20MissileAllocation(selected,groups);
             if(!allocation){alertify.warning('Assign every missile, with at least one per target. Nothing has been cast.');continue;}
             const chargeChoice=chargeOptions.find(option=>option.level===selected);
-            const state=chargeMode ? {available:chargeAvailable} : wayBeyond20SpellSlotState(selected) || pools[selected];
+            const nativeState = chargeMode || freeChosen ? null : wayBeyond20SpellSlotState(selected);
+            const actionState = !nativeState && !chargeMode && !freeChosen
+                ? (await readActionPools()).find(pool => pool.level === selected) : null;
+            if (!current()) return null;
+            const state=chargeMode ? {available:chargeAvailable} : nativeState || actionState || (!listCast ? pools[selected] : null);
             const chargeUnverified=chargeMode && (!chargeChoice || chargeAvailable===null || chargeAvailable<chargeChoice.charges || chargeChoice.disabled);
             if(chargeUnverified || (!chargeMode && !freeChosen && (!state || state.available===0))){
                 const message = chargeMode
@@ -203,7 +236,13 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
                 if(owner!==character)return;
                 if(!state || state.available===0){alertify.warning('Magic Missile was sent; check its slot payment manually. No automatic slot payment was made.');return;}
                 let success=false;
-                try{success=await wayBeyond20SpendSpellSlot(selected,{owner,allowTabSwitch:!listCast});}catch(error){console.warn('LightCore: Magic Missile slot payment could not be verified',error);}
+                try {
+                    success = actionState
+                        ? await wb20MissileActionSlots(owner, selected, actionState.available) === true
+                        : await wayBeyond20SpendSpellSlot(selected,{owner,allowTabSwitch:!listCast});
+                } catch(error) {
+                    console.warn('LightCore: Magic Missile slot payment could not be verified',error);
+                }
                 if(!success)alertify.warning('Magic Missile was sent, but slot payment was not verified. Check the counter; do not cast again to retry payment.');
             })();
             return {...allocation,current,commit};

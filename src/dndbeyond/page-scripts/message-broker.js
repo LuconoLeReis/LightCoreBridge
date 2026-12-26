@@ -1246,6 +1246,92 @@ if (!window.__beyond20_mb2_initialized__) {
             }]));
     }
 
+    // Actions already receives D&D Beyond's computed spell pools. Read the mounted
+    // sheet and use its own slot action, which commits through the sheet's middleware.
+    function b20ActionSpellSlotContext(characterId) {
+        if (!/^\d+$/.test(characterId) ||
+            location.pathname.replace(/\/$/, "") !== `/characters/${characterId}`) return null;
+        const container = document.getElementById("character-tools-target");
+        if (!container) return null;
+        const key = Object.keys(container).find(key => key.startsWith("__reactContainer$"));
+        const root = container[key]?.stateNode?.current;
+        if (!root) return null;
+        const pending = [[root, null]];
+        for (let visited = 0; pending.length && visited < 12000; visited++) {
+            const [fiber, inheritedStore] = pending.pop();
+            const props = fiber.memoizedProps;
+            const store = props?.store ?? inheritedStore;
+            const caster = props?.spellCasterInfo;
+            if (props?.isReadonly === false && Array.isArray(props.ritualSpells) &&
+                Array.isArray(caster?.spellSlots) && typeof store?.getState === "function" &&
+                typeof store.dispatch === "function") {
+                const state = store.getState();
+                if (String(state.appEnv?.characterId) !== characterId ||
+                    String(state.character?.id) !== characterId ||
+                    state.appEnv.isReadonly !== false || !Array.isArray(state.character.spellSlots)) return null;
+                return { store, caster };
+            }
+            if (fiber.sibling) pending.push([fiber.sibling, inheritedStore]);
+            if (fiber.child) pending.push([fiber.child, store]);
+        }
+        return null;
+    }
+
+    const b20PendingActionSlotWrites = new WeakSet();
+
+    async function b20ActionSpellSlots(characterId, spendLevel, expectedAvailable) {
+        const context = b20ActionSpellSlotContext(characterId);
+        if (!context) return null;
+        const { store, caster } = context;
+        const pools = caster.spellSlots.filter(slot =>
+            Number.isInteger(slot?.level) && slot.level >= 1 && slot.level <= 9 &&
+            Number.isInteger(slot.available) && slot.available > 0 &&
+            Number.isInteger(slot.used) && slot.used >= 0
+        ).map(slot => ({ level: slot.level, available: Math.max(0, slot.available - slot.used), used: slot.used }));
+        if (spendLevel === null) return pools.map(({ level, available }) => ({ level, available }));
+
+        const matching = pools.filter(slot => slot.level === spendLevel);
+        const slot = matching.length === 1 ? matching[0] : null;
+        if (!slot || slot.available === 0 || slot.available !== expectedAvailable ||
+            b20PendingActionSlotWrites.has(store)) return false;
+        const readUsed = () => {
+            const current = store.getState();
+            if (String(current.character?.id) !== characterId ||
+                current.appEnv?.isReadonly !== false ||
+                location.pathname.replace(/\/$/, "") !== `/characters/${characterId}`) return null;
+            const records = current.character.spellSlots;
+            if (!Array.isArray(records)) return null;
+            const matches = records.filter(record => record?.level === spendLevel);
+            return matches.length === 1 && Number.isInteger(matches[0].used) ? matches[0].used : null;
+        };
+        if (readUsed() !== slot.used) return false;
+        const target = slot.used + 1;
+        b20PendingActionSlotWrites.add(store);
+        try {
+            store.dispatch({
+                type: "character.SPELL_LEVEL_SPELL_SLOTS_SET",
+                payload: { [`level${spendLevel}`]: target },
+                meta: { commit: { type: "character.SPELL_LEVEL_SPELL_SLOTS_SET_COMMIT" } }
+            });
+            for (let attempt = 0; attempt < 20; attempt++) {
+                const used = readUsed();
+                if (used === target) return true;
+                if (used !== slot.used) return false;
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            return false;
+        } finally {
+            b20PendingActionSlotWrites.delete(store);
+        }
+    }
+
+    function actionSpellSlots(requestId, characterId, spendLevel, expectedAvailable) {
+        if (typeof characterId !== "string") return;
+        b20ActionSpellSlots(characterId, spendLevel, expectedAvailable)
+            .then(result => sendCustomEvent("WayBeyond20ActionSpellSlotsResult", [requestId, result]))
+            .catch(() => sendCustomEvent("WayBeyond20ActionSpellSlotsResult", [requestId, null]));
+    }
+
     function b20PaladinSmiteUseEntry() {
         const rows = Array.from(document.querySelectorAll(".ct-spells-spell,.ddbc-spells-spell"));
         for (const row of rows) {
@@ -1364,6 +1450,7 @@ if (!window.__beyond20_mb2_initialized__) {
     registered_events.push(addCustomEventListener("MBAttackDamageEnd", endAttackDamageLog));
     registered_events.push(addCustomEventListener("WayBeyond20SpendLimitedUse", spendLimitedUse));
     registered_events.push(addCustomEventListener("WayBeyond20ChangeSpellSlot", changeSpellSlot));
+    registered_events.push(addCustomEventListener("WayBeyond20ActionSpellSlots", actionSpellSlots));
     registered_events.push(addCustomEventListener("WayBeyond20SpendPaladinSmiteUse", spendPaladinSmiteUse));
     registered_events.push(addCustomEventListener("disconnect", disconnectAllEvents));
 

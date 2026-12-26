@@ -1,3 +1,7 @@
+# LightCore Bridge 1.73.148 / 2.20.280
+
+Magic Missile reads regular spell slots from the current D&D Beyond sheet while Actions stays open. An accepted cast requests one slot at the chosen level through the same D&D Beyond action used by its slot tracker.
+
 # LightCore Bridge 1.73.147 / 2.20.279
 
 Magic Missile resource warnings use direct Cast and Cancel buttons. If LightCore cannot read the chosen slot count, the prompt identifies which slot to mark manually.
