@@ -1,12 +1,12 @@
-LIGHTCORE BRIDGE 1.73.147
-Browser build: 2.20.279
+LIGHTCORE BRIDGE 1.73.148
+Browser build: 2.20.280
 PLAYER TEST BUILD: live acceptance is pending.
 
 START HERE: INSTALL OR UPDATE
 https://lightcore-guide.nursing-research.workers.dev
 
 DOWNLOAD
-https://github.com/LuconoLeReis/LightCoreBridge/releases/latest/download/LightCore-Bridge.zip
+https://github.com/LuconoLeReis/LightCoreBridge/releases
 
 FIRST-TIME INSTALL
 1. Create a permanent folder called LightCore somewhere convenient, such as Documents or your Desktop.
@@ -29,7 +29,7 @@ THE ZIP LAYOUT
 This download has no enclosing folder. Its manifest.json is at the ZIP root. Extract into the folder Chrome will load. The ZIP itself is only a download and does not install the extension. INSTALL.html contains the same illustrated guide and can be opened locally.
 
 WHAT CHANGED IN THIS UPDATE
-One installation/update landing page, a permanent LightCore folder workflow, and a stable LightCore-Bridge.zip download name. The public GitHub repository is now LightCoreBridge. Old WayBeyond20 repository links redirect. Gameplay JavaScript is unchanged from1.73.124; its existing TaleSpire and other verification limits still apply.
+Magic Missile reads the current regular spell slots from Actions. An accepted cast spends one slot at the selected level through the D&D Beyond sheet without opening Spells.
 
 CONNECTIONS
 Connect D&D Beyond to local rolling, Roll20, Foundry VTT, TaleSpire or optional Discord roll output. A VTT is not required. Existing protocol/storage names and installed folders remain compatible. Disable a duplicate Beyond20/WayBeyond20 extension so both do not process the same roll.
