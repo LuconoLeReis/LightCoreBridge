@@ -29,6 +29,80 @@ function wb20FamiliarPrepared(name, owner = character) {
     return /^Find Familiar$/i.test(wb20RuleText(name)) && !!wb20FamiliarFriend(owner);
 }
 
+function wb20IsFamiliarFriendCast({name, source}) {
+    return /^Find Familiar$/i.test(wb20RuleText(name)) &&
+        /^Familiar Friend(?:\s*\([^)]*\))?$/i.test(wb20RuleText(source));
+}
+
+async function wb20CastFamiliarFromList(identity, action) {
+    const owner = character;
+    const activeTab = () => wayBeyond20ActiveCharacterSheetTab()?.textContent.trim().toLowerCase();
+    const tab = activeTab();
+    const turn = wayBeyond20AttackActivationTurnKey();
+    const current = () => owner === character && tab === activeTab() &&
+        turn === wayBeyond20AttackActivationTurnKey();
+    const free = /use$/i.test(action);
+    const level = Number(identity.level);
+    if (!Number.isInteger(level) || level < 1 || level > 9) return false;
+    const forceDisplay = !!key_modifiers.display_attack;
+    const ritualMode = await wayBeyond20ChooseRitualMode({ritual:true,forceDisplay,preparedFamiliar:true});
+    if (ritualMode === null || !current()) return false;
+    const display = forceDisplay || ritualMode === 'display';
+    const needsPayment = !display && ritualMode === 'normal';
+    const slots = free ? null : wayBeyond20SpellSlotState(level);
+    const controls = free ? Array.from(document.querySelectorAll('.ct-spells-spell,.ddbc-spells-spell'))
+        .filter(row => {
+            const live = wayBeyond20NativeSpellIdentity(row);
+            return live?.name === identity.name && live.source === identity.source && live.level === identity.level;
+        }).flatMap(row => Array.from(row.querySelectorAll('.ct-spells-spell__action button,.ddbc-spells-spell__action button')))
+        .filter(button => !button.disabled && button.getAttribute('aria-disabled') !== 'true' &&
+            button.textContent.trim().toLowerCase() === action) : [];
+    const canPay = needsPayment && (free ? controls.length === 1 : slots?.available > 0);
+    if (needsPayment && !canPay) {
+        const reason = free ? 'The Familiar Friend use could not be confirmed.' : slots
+            ? `No level ${level} spell slots remain.` : `The level ${level} spell slot count could not be read.`;
+        const answer = await dndbeyondDiceRoller.queryGeneric('Find Familiar: check resources',
+            reason+' Proceed without automatic payment, or cancel.',
+            {proceed:'Proceed without automatic payment',cancel:'Cancel'},'waybeyond20-familiar-list-payment',
+            ['proceed','cancel'],'cancel');
+        if (answer !== 'proceed' || !current()) return false;
+    }
+
+    // Familiar Friend grants the current spell. Use its mechanical choices
+    // directly so the sheet does not have to render the spell detail pane.
+    const rules = {text:'Choose a familiar form and creature type.', beastCR0:true,
+        types:['Celestial','Fey','Fiend'], telepathy:100,senses:true,returnRange:30,
+        delivery:true,dismiss:true,cannotAttack:true};
+    const description = typeof wb20QuickSettings === 'function'
+        ? wb20QuickSettings(owner).descriptions?.[JSON.stringify([identity.name,identity.source,identity.level])] : '';
+    const args = {name:identity.name,'level-school':'1st Level Conjuration',range:'10 ft.',
+        duration:'Instantaneous','casting-time':'1 Hour',components:free && ritualMode==='normal'?'V, S':'V, S, M',ritual:true,
+        description:description || rules.text};
+    if (needsPayment && !free && level > 1) args['cast-at'] = `${level}${['th','st','nd','rd'][level] || 'th'} Level`;
+    wayBeyond20ApplyRitualMode(args,ritualMode);
+    if (!await wayBeyond20ConfirmCastingConflicts(identity.name,args.components,display) || !current()) return false;
+    let expectedAvailable = slots?.available;
+    if (canPay) {
+        const commit = free ? wayBeyond20CommitNativeSpellCast(owner,identity,action) : async () => {
+            if (owner === character && !await wayBeyond20SpendSpellSlot(level,
+                {owner,expectedAvailable,allowTabSwitch:false}))
+                alertify.warning(`Find Familiar was cast, but LightCore could not verify payment of its level ${level} slot. Check the slot counter before casting again.`);
+        };
+        wayBeyond20CommitAfterDispatch(args,commit);
+    }
+    if (!await wb20PrepareFamiliarCast(args,{name:identity.name,description,display,owner,rulesOverride:rules}) || !current()) return false;
+    if (canPay && !free) {
+        expectedAvailable = wayBeyond20SpellSlotState(level)?.available;
+        if (!(expectedAvailable > 0)) {
+            alertify.warning(`The level ${level} slot changed while the familiar picker was open. Nothing was cast.`);
+            return false;
+        }
+    }
+    if (needsPayment && !canPay)
+        wayBeyond20CommitAfterDispatch(args,()=>alertify.warning('Find Familiar was cast without automatic payment. Check the resource counter.'));
+    return sendRollWithCharacter('spell-card',0,args);
+}
+
 function wb20FamiliarFreeControl(name, owner = character) {
     if (!wb20FamiliarPrepared(name, owner) || !wb20FamiliarFriend(owner).free) return null;
     const controls = Array.from(document.querySelectorAll('.ct-spell-pane .ct-spell-caster__casting-action > button,.ct-spell-pane .ddbc-spell-caster__casting-action > button'));
@@ -138,10 +212,10 @@ function wb20FamiliarSpellRules(description) {
         dismiss:/Magic action.*?temporarily dismiss/i.test(text), cannotAttack:/familiar can[’']t attack/i.test(text)};
 }
 
-async function wb20PrepareFamiliarCast(args, {name, description, display, damageOnly, owner = character}) {
+async function wb20PrepareFamiliarCast(args, {name, description, display, damageOnly, owner = character, rulesOverride}) {
     if (display || damageOnly) return true;
     wb20FamiliarCastPackets.add(args);
-    const rules = wb20FamiliarSpellRules(description);
+    const rules = rulesOverride || wb20FamiliarSpellRules(description);
     if (!rules) return true;
     const friend=wb20FamiliarFriend(owner);
     let omitFamiliarBonus=false;
@@ -153,7 +227,7 @@ async function wb20PrepareFamiliarCast(args, {name, description, display, damage
         omitFamiliarBonus=true;
         alertify.warning('Proceeding without the Familiar Friend HP bonus. Check the companion HP afterward.');
     }
-    const selected=await wb20PickFamiliarForm(owner,description);
+    const selected=await wb20PickFamiliarForm(owner,rulesOverride || description);
     if(!selected || owner!==character)return false;
     const existing = wb20Companions(owner)[0], base = selected.base, bonus = omitFamiliarBonus?0:(wb20FamiliarFriend(owner)?.bonus || 0);
     const level = Number(owner._level), castId = uuidv4();

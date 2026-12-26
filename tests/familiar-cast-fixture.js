@@ -66,5 +66,76 @@ module.exports=async function(page,root,src,fn){
  });
  assert.equal(extrasResult.paid,1);
  assert.deepEqual(extrasResult.calls,[{paid:1,status:'present',castId:extrasResult.castId,released:true}], 'actual casting dispatch synchronizes once after familiar save and native payment, with the resource lock released');cases++;
+ for(const name of ['wayBeyond20NativeSpellPaneMatches','wayBeyond20RunNativeSpellCast'])
+     await page.addScriptTag({content:fn(src,name)});
+ await page.addScriptTag({content:`
+ var directPaneClicks=0;
+ function setupFamiliarList(action,level){
+     resetFamiliar();warnings=[];directPaneClicks=0;
+     wb20SyncFamiliarExtras=async()=>true;
+     document.querySelector('.ct-spell-pane')?.classList.remove('ct-spell-pane');
+     const row=document.querySelector('#native-familiar');
+     row.dataset.level=level;
+     row.querySelector('button').textContent=action;
+     row.querySelector('.ct-spell-name').onclick=()=>directPaneClicks++;
+     return row;
+ }
+ `});
+ for(const [action,level,cancel,fail,expected] of [
+     ['Cast',1,false,false,[0,3,4,1,1,0]],
+     ['1stCast',3,false,false,[0,4,3,1,1,0]],
+     ['Use',1,false,false,[1,4,4,1,1,0]],
+     ['Cast',1,true,false,[0,4,4,0,0,0]],
+     ['Cast',1,false,true,[0,4,4,0,0,0]]
+ ]){
+     const result=await page.evaluate(async ([action,level,cancel,fail])=>{
+         document.querySelector('.ct-spell-detail')?.parentElement.classList.add('ct-spell-pane');
+         const row=setupFamiliarList(action,level);
+         selectCanceled=cancel;failCast=fail;
+         await wayBeyond20RunNativeSpellCast(row,action.toLowerCase());
+         return [freePaid,wayBeyond20SpellSlotState(1).available,wayBeyond20SpellSlotState(3).available,
+             hpCount,wb20Companions().length,directPaneClicks];
+     },[action,level,cancel,fail]);
+     assert.deepEqual(result,expected,`${action} level ${level}, cancel=${cancel}, failed-send=${fail}`);
+     cases++;
+ }
+ await page.addScriptTag({content:read('src/dndbeyond/content-scripts/quick-list.js')});
+ const chooser=await page.evaluate(async()=>{
+     document.querySelector('.ct-spell-detail').parentElement.classList.add('ct-spell-pane');
+     setupFamiliarList('Cast',1);
+     familiarStore['waybeyond20-all-actions']=true;
+     const spellsTab={textContent:'Spells'};
+     wayBeyond20ActiveCharacterSheetTab=()=>spellsTab;
+     window.wayBeyond20NativeCastPending=false;
+     window.wayBeyond20RefreshCombinedActions=()=>{};
+     window.wayBeyond20EscapeFollowupText=value=>String(value);
+     const originalVisit=wb20QuickVisitSpells;
+     wb20QuickVisitSpells=async handler=>handler(wb20QuickReadSpells());
+     const headings=[];
+     dndbeyondDiceRoller._prompter={prompt:async(title,html)=>{
+         headings.push(title);
+         return $(html);
+     }};
+     try{
+         const key=wb20QuickIndividualSpells(wb20QuickReadSpells())[0].key;
+         await wb20QuickCastIndividual(key);
+         return {headings,slots:wayBeyond20SpellSlotState(1).available,pane:directPaneClicks,hp:wb20Companions()[0]?.hp};
+     }finally{wb20QuickVisitSpells=originalVisit;}
+ });
+ assert.deepEqual(chooser,{headings:['Cast Find Familiar'],slots:3,pane:0,hp:9});cases++;
+ for(const [mode,expected] of [['ritual',[4,1,1,0]],['display',[4,0,1,0]],['empty',[0,0,0,0]]]){
+     const result=await page.evaluate(async(mode)=>{
+         document.querySelector('.ct-spell-detail').parentElement.classList.add('ct-spell-pane');
+         const row=setupFamiliarList('Cast',1);
+         if(mode==='empty'){
+             document.querySelectorAll('#slots [data-level="1"]').forEach(box=>box.setAttribute('aria-checked','true'));
+             dndbeyondDiceRoller.queryGeneric=async()=> 'cancel';
+         }else ritualMode=mode;
+         await wayBeyond20RunNativeSpellCast(row,'cast');
+         return [wayBeyond20SpellSlotState(1).available,hpCount,packets.length,directPaneClicks];
+     },mode);
+     assert.deepEqual(result,expected,mode);
+     cases++;
+ }
  console.log('PASS familiar cast composition: '+cases+' cases; actual execute/rollSpell/resource transaction, free use, slot, ritual, cancel and display.');
 };

@@ -1,3 +1,7 @@
+# LightCore Bridge 1.73.153 / 2.20.285
+
+Route Familiar Friend casts from the spell list and Actions chooser to the familiar picker without opening the native spell pane.
+
 # LightCore Bridge 1.73.152 / 2.20.284
 
 Added a Workbench shortcut to the D&D Beyond character sheet’s LightCore menu and to LightCore Quick settings.

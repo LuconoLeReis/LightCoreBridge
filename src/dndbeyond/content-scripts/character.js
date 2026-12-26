@@ -7757,6 +7757,8 @@ async function wayBeyond20RunNativeSpellCast(row, action) {
     const identity = wayBeyond20NativeSpellIdentity(row);
     if (!identity) return;
     try {
+        if (/(?:cast|use)$/i.test(action) && typeof wb20IsFamiliarFriendCast === "function" && wb20IsFamiliarFriendCast(identity))
+            return await wb20CastFamiliarFromList(identity, action);
         const key = JSON.stringify([identity.name, identity.source, identity.level]);
         const description = typeof wb20QuickSettings === "function" ? wb20QuickSettings(owner).descriptions?.[key] : "";
         if (/(?:cast|use)$/i.test(action) && typeof wb20SpellRuleIdentity === "function" &&

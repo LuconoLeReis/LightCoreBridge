@@ -63,7 +63,8 @@ function wb20FamiliarFeatureForms(owner) {
 }
 async function wb20FamiliarForms(owner,description) {
     const rules=wb20RuleText(description);
-    if(!/another Beast.{0,100}Challenge Rating of 0/i.test(rules))throw Error('The spell’s form limits could not be read');
+    if(description?.beastCR0 !== true && !/another Beast.{0,100}Challenge Rating of 0/i.test(rules))
+        throw Error('The spell’s form limits could not be read');
     const forms=await wb20FamiliarBaseCatalog(),all=new Map(forms.map(f=>[f.url,f]));
     for(const name of wb20FamiliarFeatureForms(owner)) {
         const url=new URL('https://www.dndbeyond.com/monsters');url.searchParams.set('filter-search',name);
@@ -129,7 +130,8 @@ async function wb20PickFamiliarForm(owner,description) {
     const profiles=typeof wb20FamiliarProfiles==='function'?wb20FamiliarProfiles(owner):[];
     for(const profile of profiles)if(profile.eligibilityOverride && !forms.some(f=>f.url===profile.url))
         forms.push({name:profile.formName,url:profile.url,source:profile.source,sourceNote:profile.sourceNote,eligibilityOverride:true});
-    const text=wb20RuleText(description),types=(text.match(/it is a (.+?) \(your choice\) instead of a Beast/i)?.[1] || '').split(/,|\bor\b/i).map(wb20RuleText).filter(Boolean);
+    const text=wb20RuleText(description),types=description?.types ||
+        (text.match(/it is a (.+?) \(your choice\) instead of a Beast/i)?.[1] || '').split(/,|\bor\b/i).map(wb20RuleText).filter(Boolean);
     if(!types.length){alertify.warning('Find Familiar: its creature type choices could not be read. No cast was sent.');return null;}
     const escape=wb20FeatureEscape,previous=wb20Companions(owner)[0];
     const remembered=String(owner.getGlobalSetting('waybeyond20-familiar-name','') || '').slice(0,100);

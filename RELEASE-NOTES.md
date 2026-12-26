@@ -1,3 +1,7 @@
+# LightCore Bridge 1.73.153 / 2.20.285
+
+Find Familiar from Familiar Friend opens the familiar picker directly from the Actions casting chooser or the D&D Beyond Spells list. The selected slot or free use is recorded after the cast succeeds.
+
 # LightCore Bridge 1.73.152 / 2.20.284
 
 On the D&D Beyond character sheet, hover over LightCore and choose Workbench to open harvesting and crafting in a new tab. Workbench is also at the top of Quick settings.

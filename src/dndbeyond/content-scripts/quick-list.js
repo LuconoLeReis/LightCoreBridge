@@ -382,6 +382,10 @@ async function wb20QuickCastIndividual(key) {
             let spell=locate();
             if (!spell) return false;
             const button=spell.row.querySelector('.ct-spells-spell__action button,.ddbc-spells-spell__action button');
+            if (typeof wb20IsFamiliarFriendCast === 'function' && wb20IsFamiliarFriendCast(spell) &&
+                /(?:cast|use)$/i.test(spell.action.trim())) {
+                return wayBeyond20RunNativeSpellCast(spell.row,spell.action.trim().toLowerCase());
+            }
             const use=/use$/i.test(selected.action.trim()), usesSlot=spell.level>0 && !use;
             const blocked=!!button && (button.disabled || button.getAttribute('aria-disabled')==='true');
             const pool=usesSlot && typeof wayBeyond20SpellSlotState==='function' ? wayBeyond20SpellSlotState(spell.level) : null;
