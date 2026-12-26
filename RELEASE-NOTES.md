@@ -1,3 +1,7 @@
+# LightCore Bridge 1.73.150 / 2.20.282
+
+Find Familiar shows separate temporary and permanent dismissal controls. A familiar in its pocket dimension keeps a dimmed, selectable Actions button and shows Reappear from pocket dimension with its 30 ft. range.
+
 # LightCore Bridge 1.73.149 / 2.20.281
 
 Open Actions > Manage to turn All Spells and Actions on or off for the current character. The switch also remains in LightCore Settings.

@@ -1,5 +1,5 @@
-LIGHTCORE BRIDGE 1.73.149
-Browser build: 2.20.281
+LIGHTCORE BRIDGE 1.73.150
+Browser build: 2.20.282
 PLAYER TEST BUILD: live acceptance is pending.
 
 START HERE: INSTALL OR UPDATE
@@ -29,6 +29,7 @@ THE ZIP LAYOUT
 This download has no enclosing folder. Its manifest.json is at the ZIP root. Extract into the folder Chrome will load. The ZIP itself is only a download and does not install the extension. INSTALL.html contains the same illustrated guide and can be opened locally.
 
 WHAT CHANGED IN THIS UPDATE
+Familiar Actions distinguish Dismiss to pocket dimension from Dismiss permanently. A familiar in its pocket dimension keeps its Actions button and can reappear within 30 ft.
 Actions > Manage includes the All Spells and Actions setting. Magic Missile reads the current regular spell slots from Actions. An accepted cast spends one slot at the selected level through the D&D Beyond sheet without opening Spells.
 
 CONNECTIONS

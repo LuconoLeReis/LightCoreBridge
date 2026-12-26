@@ -62,8 +62,8 @@ async function wb20FamiliarCard() {
     if(!c)return wb20ManageSavedFamiliars();
     const options={close:'Close',...(typeof wb20SyncFamiliarExtras==='function'?{extras:'Add or update in D&D Beyond Extras'}:{}),profiles:'Saved familiar profiles',manage:'Manage HP, Initiative and familiar turn',initiative:'Roll familiar Initiative',actions:'Familiar actions',
         ...(c.status==='present' && c.rules?.senses?{senses:'Share senses (caster Bonus Action)'}:{}),
-        ...(c.status==='present' && c.rules?.dismiss?{dismiss:'Dismiss to pocket (caster Magic action)'}:{}),
-        ...(c.status==='pocket' && c.rules?.returnRange?{return:'Return from pocket (caster Magic action)'}:{}),
+        ...Object.fromEntries(Object.entries(wb20FamiliarDismissalControls(c)).map(([key,label]) =>
+            [key,key==='return' ? `${label} (${c.rules.returnRange} ft., caster Magic Action)` : `${label} (caster Magic Action)`])),
         ...(c.status==='present' && c.rules?.delivery?{delivery:'Deliver next touch spell (familiar Reaction)'}:{}),
         ...(wb20FamiliarFriend(owner)?.distance?{helpful:'Helpful Friend: next proficient skill check'}:{})};
     const actor=c.base?wb20FamiliarActor(c,owner):null;
@@ -97,19 +97,20 @@ async function wb20FamiliarActionMenu() {
     if(choice==='Search')return wb20FamiliarRoll('skill','Perception',{resource:'action'});
     return wb20FamiliarRoll('trait',choice,{resource:'action'});
 }
-// Only a present familiar with HP above 0 acts on its own and gets a pet
-// toggle. Pocketed, gone or 0 HP records keep their rows in the player list.
-function wb20FamiliarIsPet(c) {
-    return !!c && c.status === 'present' && Number(c.hp) > 0;
-}
 function wb20FamiliarRows(root) {
     const owner=character,c=wb20Companions(owner)[0],kept=new Set(),rows=[];
+    const present = c?.status === 'present' && Number(c.hp) > 0;
+    const pocketed = c?.status === 'pocket' && Number(c.hp) > 0;
+    const dismissal = wb20FamiliarDismissalControls(c);
+    const pet = present || pocketed ? {id:'familiar:'+String(c.castId || c.id || 'familiar'),name:c.familiarName || c.name,pocketed} : null;
     const definitions=c?[{key:'card',name:c.name+': Companion',group:'other',run:()=>wb20FamiliarCard(),cost:'Card'},
-        {key:'actions',name:c.name+': Familiar actions',group:'action',run:()=>wb20FamiliarActionMenu(),cost:'Familiar Action'},
-        ...(c.rules?.senses?[{key:'senses',name:c.name+': Share senses',group:'bonusAction',run:()=>wb20ManageFamiliar('senses'),cost:'Your Bonus Action'}]:[]),
-        ...(c.status==='pocket'?[{key:'return',name:c.name+': Return',group:'action',run:()=>wb20ManageFamiliar('return'),cost:'Your Magic action'}]:
-            c.rules?.dismiss?[{key:'dismiss',name:c.name+': Dismiss',group:'action',run:()=>wb20ManageFamiliar('dismiss'),cost:'Your Magic action'}]:[]),
-        ...(c.rules?.delivery?[{key:'delivery',name:c.name+': Deliver touch spell',group:'reaction',run:()=>wb20ManageFamiliar('delivery'),cost:'Familiar Reaction'}]:[])]:
+        ...(present?[{key:'actions',name:c.name+': Familiar actions',group:'action',run:()=>wb20FamiliarActionMenu(),cost:'Familiar Action'},
+            ...(c.rules?.senses?[{key:'senses',name:c.name+': Share senses',group:'bonusAction',run:()=>wb20ManageFamiliar('senses'),cost:'Your Bonus Action'}]:[]),
+            ...(c.rules?.delivery?[{key:'delivery',name:c.name+': Deliver touch spell',group:'reaction',run:()=>wb20ManageFamiliar('delivery'),cost:'Familiar Reaction'}]:[])]:[]),
+        ...Object.entries(dismissal).filter(([key])=>present || key==='return').map(([key,label])=>({
+            key,name:c.name+': '+label,group:'action',run:()=>wb20ManageFamiliar(key),cost:'Your Magic Action',
+            range:key==='return' ? `${c.rules.returnRange} ft.` : '--'
+        }))]:
         [{key:'card',name:'Companions: saved familiars',group:'other',run:()=>wb20ManageSavedFamiliars(),cost:'Cards'}];
     for(const d of definitions) {
         let row=Array.from(root.querySelectorAll(':scope > .wb20-familiar-row')).find(el=>el._wb20Key===d.key);
@@ -122,11 +123,11 @@ function wb20FamiliarRows(root) {
         row._wb20Owner=owner;row._wb20Run=d.run;
         const set=(selector,value)=>{const cell=row.querySelector(selector),el=cell.querySelector('.wb20-action-value > :first-child') || cell;if(el.textContent!==value)el.textContent=value;};
         set('.wb20-feature-option-name',d.name);set('.wb20-talent-category',d.cost);
-        wb20SetActionRange(row.querySelector('.ddbc-combat-attack__range'),'--');
+        wb20SetActionRange(row.querySelector('.ddbc-combat-attack__range'),d.range || '--');
         set('.ddbc-combat-attack__action','--');set('.ddbc-combat-attack__damage','--');
-        wb20SetActionNote(row.querySelector('.ddbc-combat-attack__notes'),c?'HP '+(c.hp ?? '?')+'/'+(c.maxHP ?? '?')+' · '+c.status:'Choose a saved familiar',()=>wb20FamiliarCard(),'Companion card');
+        wb20SetActionNote(row.querySelector('.ddbc-combat-attack__notes'),c?'HP '+(c.hp ?? '?')+'/'+(c.maxHP ?? '?')+' · '+(pocketed?'In pocket dimension':c.status):'Choose a saved familiar',()=>wb20FamiliarCard(),'Companion card');
         kept.add(row);rows.push({row,name:d.name,key:'familiar:'+d.key,cost:'special',group:d.group,defaultVisible:true,
-            ...(wb20FamiliarIsPet(c)?{pet:{id:'familiar:'+String(c.castId || c.id || 'familiar'),name:c.familiarName || c.name}}:{})});
+            ...(pet?{pet}:{})});
     }
     for(const row of root.querySelectorAll(':scope > .wb20-familiar-row'))if(!kept.has(row))row.remove();
     return rows;

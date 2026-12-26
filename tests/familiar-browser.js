@@ -24,7 +24,7 @@ function wayBeyond20CommitAfterDispatch(args,cb){(args.commits ||= []).push(cb);
 function wayBeyond20ScheduleActiveEffectBadgeRefresh(){}function wayBeyond20GetTurnTrackerState(){return {turnNumber:1};}
 async function wb20ResourceLocked(f){return f();}function wayBeyond20RollAlreadyHasAdvantage(){return false;}
 var WhisperType={YES:1},dndbeyondDiceRoller={setSettings:()=>{},_prompter:{prompt:(...args)=>wayBeyond20Prompt(...args)},_roller:{roll:formula=>({formula,total:0}),resolveRolls:async()=>{hpRolls++;}}};function updateRollTypeButtonClasses(){}
-var spell='You gain the service of a familiar. Choose another Beast that has a Challenge Rating of 0. It has its form’s statistics, though it is a Celestial, Fey, or Fiend (your choice) instead of a Beast. While your familiar is within 100 feet of you, you can communicate with it telepathically. As a Bonus Action, you can see through the familiar. For a spell with a range of touch it takes a Reaction to deliver. A familiar can’t attack. As a Magic action, you can temporarily dismiss it. It can reappear in an unoccupied space within 30 feet. One Familiar Only.';
+var spell='You gain the service of a familiar. Choose another Beast that has a Challenge Rating of 0. It has its form’s statistics, though it is a Celestial, Fey, or Fiend (your choice) instead of a Beast. While your familiar is within 100 feet of you, you can communicate with it telepathically. As a Bonus Action, you can see through the familiar. For a spell with a range of touch it takes a Reaction to deliver. A familiar can’t attack. As a Magic action, you can temporarily dismiss it. Alternatively, you can dismiss it forever. It can reappear in an unoccupied space within 30 feet. One Familiar Only.';
 function wb20SetActionRange(el,value){el.textContent=value;}function wb20SetActionNote(el,value,callback){el.textContent=value;el.onclick=callback;}
 `});
 for(const [file,name] of [['src/common/utils.js','initializeAlertify'],['src/common/utils.js','wayBeyond20Prompt'],['src/dndbeyond/content-scripts/portent.js','wayBeyond20ApplySheetTheme'],['src/dndbeyond/content-scripts/resources.js','wb20ThemeResourcePrompt'],['src/dndbeyond/content-scripts/feature-activations.js','wb20FeatureEscape'],['src/dndbeyond/content-scripts/feature-activations.js','wb20FeatureForm']])await page.addScriptTag({content:fn(file,name)});
@@ -47,17 +47,69 @@ await page.evaluate(async()=>{wb20FamiliarCapturePrivacy(args,{whisper:1});await
 assert.deepEqual(await page.evaluate(()=>{const c=wb20Companions()[0];return [c.name,c.base.name,c.appearance,c.hp,c.maxHP,c.creatureType,hpRolls];}),['Sparrow','Owl','songbird',9,9,'Celestial',1]);cases++;
 await page.locator('[name="companion-control"]').waitFor();
 assert.match(await page.locator(scope+' .ajs-content').innerText(),/Flyby/);assert.match(await page.locator(scope+' .ajs-content').innerText(),/cannot attack/);cases+=2;
-assert.equal(await page.evaluate(()=>wb20FamiliarRows(document.querySelector('#actions')).length),5);cases++;
-assert.equal(await page.locator('.wb20-familiar-row').count(),5);await page.evaluate(()=>wb20FamiliarRows(document.querySelector('#actions')));assert.equal(await page.locator('.wb20-familiar-row').count(),5);cases++;
-// Actual producer: only a present familiar with HP above 0 is tagged as an Actions pet.
+assert.equal(await page.evaluate(()=>wb20FamiliarRows(document.querySelector('#actions')).length),6);cases++;
+assert.equal(await page.locator('.wb20-familiar-row').count(),6);await page.evaluate(()=>wb20FamiliarRows(document.querySelector('#actions')));assert.equal(await page.locator('.wb20-familiar-row').count(),6);cases++;
+// A live familiar retains the same pet identity in the pocket dimension.
 assert.deepEqual(await page.evaluate(()=>{const rows=document.querySelector('#actions'),original=character.getSetting(WB20_COMPANIONS_KEY,[]);
     const tags=change=>{character.mergeCharacterSettings({[WB20_COMPANIONS_KEY]:original.map(c=>c.kind==='familiar'?{...c,...change}:c)});
         return [...new Set(wb20FamiliarRows(rows).map(r=>r.pet?r.pet.name:'none'))];};
     const out={present:tags({}),gone:tags({status:'gone'}),pocket:tags({status:'pocket'}),hp0:tags({hp:0})};
     character.mergeCharacterSettings({[WB20_COMPANIONS_KEY]:original});wb20FamiliarRows(rows);return out;}),
-    {present:['Sparrow'],gone:['none'],pocket:['none'],hp0:['none']});cases++;
+    {present:['Sparrow'],gone:['none'],pocket:['Sparrow'],hp0:['none']});cases++;
 if(process.env.WB20_PRESENTATION_EVIDENCE)await page.screenshot({path:path.join(process.env.WB20_PRESENTATION_EVIDENCE,'familiar-card-dark.png')});
-await ready();await page.locator(scope+' .ajs-cancel').click();await start();
+await ready();await page.locator(scope+' .ajs-cancel').click();
+const characterSource='src/dndbeyond/content-scripts/character.js';
+for(const name of ['wayBeyond20ActionListPets','wayBeyond20ActionListPetSelection','wayBeyond20ActionListPetToggles'])
+    await page.addScriptTag({content:fn(characterSource,name)});
+await page.evaluate(()=>{
+    window.familiarActions=[];
+    window.acceptFamiliarAction=false;
+    window.wayBeyond20AttachTurnResource=(args,cost)=>{args.fixtureCost=cost;};
+    window.sendRollWithCharacter=async(type,modifier,args)=>{
+        familiarActions.push([args.name,args.fixtureCost]);
+        if(!acceptFamiliarAction)return false;
+        for(const commit of args.commits)await commit();
+        return true;
+    };
+    const root=document.getElementById('actions');
+    const toolbar=document.createElement('div');
+    toolbar.innerHTML='<div class="wb20-action-list-controls"></div>';
+    root.prepend(toolbar);
+    window.wayBeyond20RefreshCombinedActions=()=>{
+        const pets=wayBeyond20ActionListPets(wb20FamiliarRows(root));
+        wayBeyond20ActionListPetToggles(toolbar,pets,wayBeyond20ActionListPetSelection(pets));
+    };
+    wayBeyond20RefreshCombinedActions();
+});
+const toggle=page.getByRole('button',{name:'Sparrow',exact:true});
+const pocket=page.getByRole('button',{name:'Sparrow: Dismiss to pocket dimension',exact:true});
+const forever=page.getByRole('button',{name:'Sparrow: Dismiss permanently',exact:true});
+const reappear=page.getByRole('button',{name:'Sparrow: Reappear from pocket dimension',exact:true});
+await toggle.click();await pocket.click();
+await page.waitForFunction(()=>familiarActions.length===1);
+assert.equal(await page.evaluate(()=>wb20Companions()[0].status),'present','failed activation leaves the familiar present');
+await page.evaluate(()=>{acceptFamiliarAction=true;});await pocket.click();
+await reappear.waitFor();
+assert.equal(await toggle.getAttribute('aria-pressed'),'true','pocketing retains the selected pet');
+assert.ok(await toggle.isEnabled());
+assert.equal(await toggle.getAttribute('data-wb20-pocketed'),'');
+assert.equal(await toggle.evaluate(element=>getComputedStyle(element).opacity),'0.76');
+assert.equal(await page.locator('.wb20-familiar-row .wb20-feature-option-name').count(),2,'only Reappear and Companion card are available');
+assert.equal(await reappear.locator('xpath=../..').locator('.ddbc-combat-attack__range').textContent(),'30 ft.');
+assert.equal(await reappear.locator('..').locator('.wb20-talent-category').textContent(),'Your Magic Action');cases++;
+await toggle.click();
+assert.equal(await toggle.getAttribute('aria-pressed'),'false','dimmed toggle remains interactive');
+await reappear.click();await forever.waitFor();
+assert.equal(await toggle.getAttribute('data-wb20-pocketed'),null);
+assert.equal(await page.evaluate(()=>wb20Companions()[0].hp),9,'reappearing retains HP');cases++;
+await forever.click();await toggle.waitFor({state:'detached'});
+assert.equal(await page.evaluate(()=>wb20Companions()[0].status),'gone');
+assert.deepEqual(await page.evaluate(()=>wb20FamiliarProfiles().map(profile=>profile.name)),['Sparrow'],'dismissal preserves the saved profile');
+assert.deepEqual(await page.evaluate(()=>familiarActions.slice(1)),[
+    ['Find Familiar: Dismiss to pocket dimension','action'],['Find Familiar: Reappear from pocket dimension','action'],
+    ['Find Familiar: Dismiss permanently','action']
+]);cases++;
+await start();
 assert.equal(await page.locator('[name="familiar-name"]').inputValue(),'Sparrow');cases++;
 await page.locator('[name="familiar-form"]').selectOption({label:'Hawk: Monster Manual'});await page.locator('[name="familiar-name"]').fill('');await ready();await page.locator(scope+' .ajs-ok').click();assert.equal(await page.evaluate(()=>preparing),true);
 await page.evaluate(()=>args.commits[0]());await page.locator('[name="companion-control"]').waitFor();

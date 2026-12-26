@@ -2138,7 +2138,7 @@ function wayBeyond20ActionListPets(rows) {
     const pets = new Map();
     for (const entry of rows) {
         if (!entry.pet || !entry.pet.id) continue;
-        if (!pets.has(entry.pet.id)) pets.set(entry.pet.id, {id: entry.pet.id, name: String(entry.pet.name || "").trim() || "Companion"});
+        if (!pets.has(entry.pet.id)) pets.set(entry.pet.id, {id: entry.pet.id, name: String(entry.pet.name || "").trim() || "Companion", pocketed: entry.pet.pocketed === true});
     }
     return Array.from(pets.values());
 }
@@ -2178,8 +2178,9 @@ function wayBeyond20ActionListPetToggles(toolbar, pets, selection) {
             controls.append(button);
         }
         if (button.textContent !== pet.name) button.textContent = pet.name;
-        const title = `Show only ${pet.name} actions. Select none to show all.`;
+        const title = `${pet.pocketed ? "In pocket dimension. " : ""}Show only ${pet.name} actions. Select none to show all.`;
         if (button.title !== title) button.title = title;
+        if (button.hasAttribute("data-wb20-pocketed") !== pet.pocketed) button.toggleAttribute("data-wb20-pocketed", pet.pocketed);
         const pressed = String(selection.has(pet.id));
         if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
     }

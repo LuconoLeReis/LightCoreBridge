@@ -238,14 +238,25 @@ function wb20FamiliarCarryRequestState(from,to) {
     const privacy=wb20FamiliarPrivacy.get(from);if(privacy)wb20FamiliarPrivacy.set(to,privacy);
 }
 
+function wb20FamiliarDismissalControls(familiar) {
+    const choices = {};
+    if (!familiar || !(Number(familiar.hp) > 0)) return choices;
+    const {status, rules} = familiar;
+    if (status === 'present' && rules?.dismiss) choices.dismiss = 'Dismiss to pocket dimension';
+    if ((status === 'present' || status === 'pocket') && /dismiss it forever/i.test(rules?.text || ''))
+        choices.forever = 'Dismiss permanently';
+    if (status === 'pocket' && rules?.returnRange) choices.return = 'Reappear from pocket dimension';
+    return choices;
+}
+
 async function wb20ManageFamiliar(command = null) {
     const owner = character, familiar = wb20Companions(owner)[0];
     if (!familiar) { alertify.warning('No familiar is active. Cast Find Familiar to choose and summon one, or open Saved familiars to view your cards.'); return false; }
     const choices = {hp:'Set companion HP',initiative:'Set companion Initiative',turn:'Start familiar’s next turn: refresh its Reaction'};
     if (familiar.status === 'present' && familiar.rules?.senses) choices.senses='Share its senses (my Bonus Action)';
-    if (familiar.status === 'present' && familiar.rules?.dismiss) choices.dismiss='Dismiss to pocket (my Magic action)';
-    if (familiar.status !== 'gone' && /dismiss it forever/i.test(familiar.rules?.text || '')) choices.forever='Dismiss permanently (my Magic action)';
-    if (familiar.status === 'pocket' && familiar.rules?.returnRange) choices.return=`Return within ${familiar.rules.returnRange} ft. (my Magic action)`;
+    const dismissal = wb20FamiliarDismissalControls(familiar);
+    for (const [key, label] of Object.entries(dismissal))
+        choices[key] = key === 'return' ? `${label} (${familiar.rules.returnRange} ft., my Magic Action)` : `${label} (my Magic Action)`;
     if (familiar.status === 'present' && familiar.rules?.delivery && familiar.reaction === 1) choices.delivery='Deliver my next touch spell';
     if (wb20FamiliarFriend(owner)?.distance) choices.helpful='Helpful Friend';
     choices.close='Close';
@@ -270,11 +281,14 @@ async function wb20ManageFamiliar(command = null) {
         choice === 'senses' ? {senses:{turn:JSON.stringify([wayBeyond20GetTurnTrackerState().combatStartedAt || 0,wayBeyond20GetTurnTrackerState().localTurnNumber || 0])}} : null;
     if (!patch) return false;
     if (['senses','dismiss','return','forever'].includes(choice)) {
-        const args = {name:'Find Familiar: '+choice,description:familiar.rules.text};
+        const args = {name:'Find Familiar: '+(dismissal[choice] || 'Share senses'),description:familiar.rules.text};
         wayBeyond20AttachTurnResource(args,choice === 'senses' ? 'bonusAction' : 'action');
         wayBeyond20CommitAfterDispatch(args,async () => {
             const current = wb20Companions(owner)[0];
-            if (owner === character && current?.revision === familiar.revision) await wb20SaveFamiliar(owner,{...current,...patch,revision:uuidv4()});
+            if (owner !== character || current?.revision !== familiar.revision) return;
+            const saved = await wb20SaveFamiliar(owner,{...current,...patch,revision:uuidv4()});
+            if (saved && owner === character && Object.hasOwn(dismissal,choice) &&
+                typeof wayBeyond20RefreshCombinedActions === 'function') wayBeyond20RefreshCombinedActions();
         });
         return sendRollWithCharacter('trait',0,args);
     }
