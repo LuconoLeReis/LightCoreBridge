@@ -1,3 +1,7 @@
+# LightCore Bridge 1.73.162 / 2.20.294
+
+Ask for familiar link confirmation inside the selected Extras sidebar so overlay mode stays open. Verify the existing creature before editing and ask before repairing a removed link marker.
+
 # LightCore Bridge 1.73.161 / 2.20.293
 
 Match the wand by its separate inventory name and wait for the native Show sidebar button when D&D Beyond collapses a selected card asynchronously.

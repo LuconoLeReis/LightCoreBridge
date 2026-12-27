@@ -2161,3 +2161,17 @@ html:has(.ct-character-sheet,.ct-saving-throws-box,.ddbc-saving-throws-box):is([
 .wb20-peer-rolls p { margin: 0.5rem 0; }
 .wb20-peer-rolls ol { margin: 0.5rem 0; padding-inline-start: 1.5rem; max-height: 20rem; overflow: auto; }
 .wb20-peer-rolls ul { margin: 0.25rem 0 0.75rem; padding-inline-start: 1.25rem; }
+
+
+.wb20-familiar-link-confirm {
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid currentColor;
+}
+
+.wb20-familiar-link-confirm > p {
+    margin: 0 0 0.5rem;
+}
+
+.wb20-familiar-link-confirm > button + button {
+    margin-inline-start: 0.5rem;
+}

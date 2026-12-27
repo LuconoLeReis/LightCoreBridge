@@ -7,7 +7,7 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.setContent('<button role="radio">Extras</button><div class="ct-extras"><button>Manage Extras</button><div id="rows"></div></div><div id="sidebar"></div>');
   await page.addScriptTag({content:`
-   var alerts=[],records=[],saved={},serial=0,collapseNext=false;
+   var alerts=[],records=[],saved={},serial=0,collapseNext=false,openCount=0;
    var character={_id:'test'},owner=character;
    var familiar={owner:'test',castId:'cast-1',kind:'familiar',status:'present',name:'Testwing',appearance:'songbird',hp:33,maxHP:33,base:{name:'Owl',source:'Monster Manual',url:'https://www.dndbeyond.com/monsters/1-owl'}};
    function wb20Companions(o){return o===character?[familiar]:[];}
@@ -22,7 +22,7 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
      row.querySelector('.ct-extra-row__hp-value--total').textContent=record.maxHP;
      row.querySelector('.ct-extra-row__name').onclick=()=>open(record);document.querySelector('#rows').append(row);
    }}
-   function open(record){const sidebar=document.querySelector('#sidebar');
+   function open(record){const sidebar=document.querySelector('#sidebar');openCount++;
      if(collapseNext){
        collapseNext=false;
        setTimeout(()=>{
@@ -63,6 +63,15 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
   assert.ok(sidebarStart>=0 && sidebarEnd>sidebarStart);
   await page.addScriptTag({content:characterSource.slice(sidebarStart,sidebarEnd)});
   await page.addScriptTag({path:path.join(root,'src/dndbeyond/content-scripts/familiar-extras.js')});
+  await page.evaluate(()=>{
+    window.nativeInlineConsent=wb20ConfirmFamiliarInSidebar;
+    window.fixtureInlineConsent=(...args)=>{
+      const pending=nativeInlineConsent(...args);
+      document.querySelectorAll('[data-wb20-familiar-question] button')[consent ? 0 : 1]?.click();
+      return pending;
+    };
+    wb20ConfirmFamiliarInSidebar=fixtureInlineConsent;
+  });
   assert.equal(await page.evaluate(()=>wb20SyncFamiliarExtras(owner,'cast-1')),true);
   assert.deepEqual(await page.evaluate(()=>records.map(r=>[r.name,r.hp,r.maxHP])),[['Testwing',33,33]]);
   assert.match(await page.evaluate(()=>records[0].notes),/songbird/);
@@ -86,7 +95,7 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
   assert.equal(await page.evaluate(()=>wb20SyncFamiliarExtras(owner,'old-cast')),false);
   assert.equal(await page.evaluate(async()=>{familiar={...familiar,hp:null};return wb20SyncFamiliarExtras(owner);}),false);
   assert.equal(await page.evaluate(()=>records.length),1);
-  assert.equal(await page.evaluate(async()=>{familiar={...saved};records[0].notes='Unrelated creature';return wb20SyncFamiliarExtras(owner);}),false);
+  assert.equal(await page.evaluate(async()=>{familiar={...saved};records[0].notes='Unrelated creature';consent=false;return wb20SyncFamiliarExtras(owner);}),false);
   assert.deepEqual(await page.evaluate(()=>records.map(r=>[r.name,r.hp,r.maxHP])),[['Testwing',32,32]],'unlinked creature must remain untouched');
   await page.evaluate(()=>{alertify=undefined;});
   await page.addScriptTag({path:path.join(root,'libs/jquery-3.4.1.min.js')});
@@ -99,25 +108,39 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
   const extract=(file,name)=>{const s=fs.readFileSync(path.join(root,file),'utf8'),a=s.search(new RegExp('^(?:async )?function '+name+'\\(','m'));assert.ok(a>=0,name);const next=s.slice(a+1).search(/^(?:(?:async )?function |const |let |var |class )/m);return s.slice(a,next<0?undefined:a+1+next);};
   for(const [file,name] of [['src/common/utils.js','wayBeyond20Prompt'],['src/common/utils.js','initializeAlertify'],['src/dndbeyond/content-scripts/feature-activations.js','wb20FeatureEscape'],['src/dndbeyond/content-scripts/feature-activations.js','wb20FeatureForm']])await page.addScriptTag({content:extract(file,name)});
   await page.addScriptTag({content:'var dndbeyondDiceRoller={_prompter:{prompt:wayBeyond20Prompt}};initializeAlertify();'});
-  // A real browser click in our confirmation must not trip the trusted-input interruption guard.
+  // In overlay mode, an outside pointerdown dismisses the native sidebar.
+  // A real click on the embedded confirmation must complete without a second open.
   await page.evaluate(()=>{
     delete familiar.nativeExtra;
-    const showConfirm=wb20FeatureForm;
-    wb20FeatureForm=async (...args)=>{
-      const result=await showConfirm(...args);
-      document.querySelector('#sidebar').innerHTML='';
-      collapseNext=true;
-      return result;
+    collapseNext=true;
+    wb20ConfirmFamiliarInSidebar=nativeInlineConsent;
+    window.collapseOnOutside=event=>{
+      if(!event.target.closest('#sidebar')) document.querySelector('#sidebar').replaceChildren();
     };
-    wayBeyond20ConfirmChoice=actualNativeConfirm;
+    document.addEventListener('pointerdown',collapseOnOutside);
     window.trustedLink=wb20SyncFamiliarExtras(owner);
   });
-  await page.getByRole('button',{name:'Link and update',exact:true}).click();
-  assert.equal(await page.evaluate(()=>trustedLink),true,'trusted consent must complete the link');
-  await page.evaluate(()=>{wb20FeatureForm=undefined;});
+  await page.getByRole('group',{name:'Link existing familiar'}).getByRole('button',{name:'Link and update',exact:true}).waitFor();
+  const opensAtConsent=await page.evaluate(()=>openCount);
+  await page.getByRole('group',{name:'Link existing familiar'}).getByRole('button',{name:'Link and update',exact:true}).click();
+  assert.equal(await page.evaluate(()=>trustedLink),true,'overlay consent must complete the link');
+  assert.equal(await page.evaluate(()=>openCount),opensAtConsent,'consent must not reopen the native sidebar');
+  assert.match(await page.evaluate(()=>records[0].notes),/Unrelated creature \/ LightCore familiar/);
+  await page.evaluate(()=>{
+    document.removeEventListener('pointerdown',collapseOnOutside);
+    wb20ConfirmFamiliarInSidebar=fixtureInlineConsent;
+    wb20FeatureForm=undefined;
+  });
+  assert.equal(await page.evaluate(async()=>{
+    records[0].notes='Keep this note';draw();consent=true;
+    return wb20SyncFamiliarExtras(owner);
+  }),true,'explicit consent can repair a removed native link marker');
+  assert.match(await page.evaluate(()=>records[0].notes),/^Keep this note/);
+  assert.equal(await page.evaluate(()=>records.length),1);
   // An Add accepted by DDB but interrupted before customization must never be repeated on retry.
   await page.evaluate(()=>{
     records=[];draw();document.querySelector('#sidebar').innerHTML='';
+    consent=true;
     familiar={...familiar,nativeExtra:null,nativeExtraAddStarted:null,hp:33,maxHP:33};
     wayBeyond20ConfirmChoice=async()=>true;
   });

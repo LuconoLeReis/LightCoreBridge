@@ -45,6 +45,49 @@ function wb20FamiliarNativePane(name) {
         pane.querySelector('img[alt]') && !pane.querySelector('button[aria-label="Show sidebar"]')) || null;
 }
 
+
+async function wb20ConfirmFamiliarInSidebar(pane, name, formName, familiarName, current) {
+    const heading = pane.querySelector('.ct-sidebar__heading');
+    if (!heading || !current()) return false;
+    const question = document.createElement('section');
+    question.dataset.wb20FamiliarQuestion = '';
+    question.className = 'wb20-familiar-link-confirm';
+    question.setAttribute('role', 'group');
+    question.setAttribute('aria-label', 'Link existing familiar');
+    const message = document.createElement('p');
+    message.textContent = `Link ${name} (${formName}) to ${familiarName} in LightCore and update its HP?`;
+    question.append(message);
+    let answer;
+    const addButton = (text, accepted) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ct-theme-button ct-theme-button--interactive ct-theme-button--filled';
+        button.textContent = text;
+        button.addEventListener('click', () => { answer = accepted; });
+        question.append(button);
+        return button;
+    };
+    const confirm = addButton('Link and update', true);
+    addButton('Keep separate', false);
+    question.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+            event.stopPropagation();
+            answer = false;
+        }
+    });
+    (heading.closest(".ct-sidebar__header") || heading).after(question);
+    try {
+        confirm.focus({preventScroll:true});
+        const result = await wb20FamiliarNativeWait(
+            () => answer === undefined ? null : {accepted: answer},
+            () => current() && question.isConnected && wb20FamiliarNativePane(name) === pane,
+            120000,'confirming the familiar link');
+        return result.accepted;
+    } finally {
+        question.remove();
+    }
+}
+
 async function wb20FamiliarNativeOpen(row,current) {
     const label=row.querySelector('.ct-extra-row__name,.ddbc-extra-name');
     const expectedName=wb20FamiliarNativeText(label).replace(/\*$/,'');
@@ -132,48 +175,32 @@ async function wb20SyncFamiliarExtras(owner=character, expectedCast=null) {
             }
         }
         let row,pane;
-        if(link) {
-            const matches=allRows().filter(r=>rowName(r)===link.name || rowName(r)===initial.name); // A rename may have landed before its link was saved.
-            if(matches.length!==1)throw Error('The linked native familiar could not be identified uniquely. No existing creature was changed.');
-            row=matches[0];pane=await wb20FamiliarNativeCustomize(await wb20FamiliarNativeOpen(row,current),current);
-            const notes=wb20FamiliarNativeProperty(pane,'Notes')?.querySelector('input,textarea');
-            if(!notes?.value.includes(link.marker))throw Error('The native creature no longer matches this familiar. No existing creature was changed.');
-        } else if(candidates.length) {
-            const matches=candidates;
-            if(matches.length!==1)throw Error('More than one native creature has this familiar name. Check Extras before linking it.');
-            row=matches[0];pane=await wb20FamiliarNativeOpen(row,current);
+        if(link || candidates.length) {
+            const matches=link ? allRows().filter(entry=>rowName(entry)===link.name || rowName(entry)===initial.name) : candidates;
+            if(matches.length!==1)throw Error('The native familiar could not be identified uniquely. No existing creature was changed.');
+            row=matches[0];
+            const expectedName=rowName(row);
+            pane=await wb20FamiliarNativeOpen(row,current);
             const matchingForm=Array.from(pane.querySelectorAll('img[alt]')).some(img=>img.getAttribute('alt')===initial.base.name);
             if(!matchingForm)throw Error('An existing Extra has this name but a different or unreadable form. It was not changed.');
-            const expectedName=rowName(row);
-            // Finish the native sidebar interaction before opening our dialog.
-            // D&D Beyond handles outside clicks and closes an active sidebar.
-            const hide=wb20FamiliarNativeButton(pane,'Hide sidebar') || wb20FamiliarNativeButton(document,'Hide sidebar');
-            if(hide){
-                hide.click();
-                await wb20FamiliarNativeWait(()=>!wb20FamiliarNativePane(expectedName),current,8000,'closing the verified familiar preview');
-            }
-            let consent;
-            ownQuestion=true;
-            console.info('LightCore familiar Extras: confirming existing link');
-            try {consent=await wb20FamiliarNativeConfirm('Link existing familiar',
-                'An Extra named '+rowName(row)+' already exists. Link that '+initial.base.name+' to '+initial.name+' and update its HP?',
-                'Link and update','Keep separate');}
-            finally {ownQuestion=false;}
-            if(!consent || !current()){
-                console.info('LightCore familiar Extras: link not accepted',!consent?'declined':interrupted?'interrupted':owner!==character?'owner changed':wb20Companions(owner)[0]?.castId!==initial.castId?'cast changed':'tab changed');
-                return false;
-            }
-            await wb20FamiliarNativeWait(()=>!document.querySelector('.alertify:not(.ajs-hidden) .ajs-dialog'),
-                current,8000,'closing the link confirmation');
-            const currentMatch=allRows().filter(candidate=>rowName(candidate)===expectedName);
-            if(currentMatch.length!==1)throw Error('The selected native familiar changed before linking.');
-            row=currentMatch[0];
-            // The consent dialog can dismiss the native sidebar. Reacquire the
-            // selected Extra and verify its form again before any edit.
-            pane=await wb20FamiliarNativeOpen(row,current);
-            if(!Array.from(pane.querySelectorAll('img[alt]')).some(img=>img.getAttribute('alt')===initial.base.name))
-                throw Error('The selected native familiar form changed before linking.');
+            // Keep consent inside the native overlay. A separate dialog's outside
+            // click dismisses the selected creature before we can edit it.
             pane=await wb20FamiliarNativeCustomize(pane,current);
+            const notes=wb20FamiliarNativeProperty(pane,'Notes')?.querySelector('input,textarea');
+            if(!link || !notes?.value.includes(link.marker)) {
+                ownQuestion=true;
+                let consent;
+                try {
+                    consent=await wb20ConfirmFamiliarInSidebar(pane,expectedName,initial.base.name,initial.name,current);
+                } finally {
+                    ownQuestion=false;
+                }
+                if(!consent || !current())return false;
+                const matchingRows=allRows().filter(entry=>rowName(entry)===expectedName);
+                if(matchingRows.length!==1 || wb20FamiliarNativePane(expectedName)!==pane)
+                    throw Error('The selected native familiar changed before linking.');
+                row=matchingRows[0];
+            }
         } else {
             const manage=wb20FamiliarNativeButton(extras,'Manage Extras');
             if(!manage)throw Error('Manage Extras is unavailable.');
