@@ -43,7 +43,7 @@ module.exports=async(page,root,src,fn)=>{
  await page.locator('.wb20-missile-form').waitFor();assert.equal(await page.locator('[name="slot"]').inputValue(),'free');await finish();assert.deepEqual(await page.evaluate(()=>[freeMissiles,wayBeyond20SpellSlotState(1).available,missilePackets.length]),[1,4,1]);cases++;
  await page.evaluate(()=>{cleanupMissiles();document.querySelector('.ct-spell-caster__modifier-amount').textContent='2d4+2';window.missileCast=execute('ct-spell-pane');});await page.locator('.wb20-missile-form').waitFor();await finish();assert.equal(await page.evaluate(()=>missilePackets.length),0);assert.equal(await page.evaluate(()=>wayBeyond20SpellSlotState(1).available),4);cases++;
  // Native sidebar Cast is intercepted BEFORE DDB can pay or other roll handlers run.
- await page.addScriptTag({content:'var wayBeyond20NativeCastPending=false,wayBeyond20NativeCastReplays=new WeakSet();'+fn(src,'wayBeyond20InstallNativeSpellCasting')});
+ await page.addScriptTag({content:'var wayBeyond20NativeCastPending=false,wayBeyond20NativeCastReplays=new WeakSet();'+fn(src,'wayBeyond20DDBRollInputAvailable')+fn(src,'wayBeyond20InstallNativeSpellCasting')});
  await page.evaluate(()=>{cleanupMissiles();var realExecute=execute;execute=(...args)=>window.missileCast=realExecute(...args);window.nativeButtonClicks=0;document.querySelector('.ct-spell-caster__casting-action button').onclick=()=>{nativeButtonClicks++;document.querySelector('[data-level="1"]').click();};wayBeyond20InstallNativeSpellCasting();});
  await page.locator('.ct-spell-caster__casting-action button').click();await page.locator('.wb20-missile-form').waitFor();await finish(false);assert.deepEqual(await page.evaluate(()=>[nativeButtonClicks,wayBeyond20SpellSlotState(1).available,missilePackets.length]),[0,4,0]);cases++;
  for(const name of ['wayBeyond20SpellRowLevel','wayBeyond20NativeSpellIdentity','wayBeyond20NativeSpellPaneMatches','wayBeyond20CommitNativeSpellCast','wayBeyond20RunNativeSpellCast'])await page.addScriptTag({content:fn(src,name)});
@@ -183,6 +183,30 @@ module.exports=async(page,root,src,fn)=>{
  await page.evaluate(()=>{var label=document.querySelector('.ct-sidebar__heading [class*="styles_spellName"]');label.className='ct-spell-name';label.textContent='Magic Missile';cleanupMissiles();window.wandCharges=7;var originalSource=document.querySelector('.ct-sidebar__header-parent');originalSource.className='native-source';originalSource.textContent='Test item';document.querySelector('.ct-spell-caster__casting-action button').innerHTML='1 Charge<span class="ct-spell-caster__casting-action-count--limited-use">7</span>';for(const level of [1,3]){var row=document.createElement('div');row.className='ct-spells-spell';row.dataset.level=String(level);row.innerHTML='<span class="styles_spellName__fixture">Magic Missile</span><div class="ct-spells-spell__meta"><span>Legacy</span><span class="styles_itemName__fixture">Test item</span></div><div class="ct-spells-spell__action"><button id="item-missile-'+level+'">'+(level===1?'1 C':'1st3 C')+'</button></div>';row.querySelector('button').onclick=()=>{wandCharges-=level;document.querySelector('.ct-spell-caster__casting-action-count--limited-use').textContent=String(wandCharges);};document.body.append(row);}});
  await page.locator('#item-missile-1').click();await page.locator('.wb20-missile-form').waitFor();assert.match(await page.locator('[name="slot"]').innerText(),/3 charges; 7 left/);await page.locator('[name="slot"]').selectOption('3');await page.locator('[name="targets"]').selectOption('2');await page.locator('[name="missiles-0"]').fill('4');await page.locator('[name="missiles-1"]').fill('1');await finish();
  assert.deepEqual(await page.evaluate(()=>[wandCharges,wayBeyond20SpellSlotState(1).available,wayBeyond20SpellSlotState(3).available,missilePackets[0].damages]),[4,4,4,['4d4+4','1d4+1']]);cases++;
- await page.evaluate(()=>{packets=[];missilePackets=[];window.missileCast=null;});await page.locator('#item-missile-1').click();await page.locator('.wb20-missile-form').waitFor();await finish(false);assert.equal(await page.evaluate(()=>wandCharges),4);assert.equal(await page.evaluate(()=>missilePackets.length),0);cases++;
+ await page.evaluate(()=>{
+  packets=[];missilePackets=[];window.missileCast=null;
+  document.querySelector('.ct-spell-pane').classList.remove('ct-spell-pane');
+  document.querySelector('.ct-spell-caster__casting-action-count--limited-use').remove();
+  document.querySelector('#item-missile-1').closest('.ct-spells-spell')
+    .insertAdjacentHTML('beforeend','<div class="ct-spells-spell__notes">1 Charge (4/7), V/S</div>');
+  document.querySelector('#item-missile-3').closest('.ct-spells-spell')
+    .insertAdjacentHTML('beforeend','<div class="ct-spells-spell__notes">3 Charges (4/7), Count: +2, V/S</div>');
+ });
+ await page.locator('#item-missile-1').click();await page.locator('.wb20-missile-form').waitFor();
+ assert.match(await page.locator('[name="slot"]').innerText(),/3 charges; 4 left/,'live-shaped spell row supplies balance without a details panel');
+ await finish(false);assert.equal(await page.evaluate(()=>wandCharges),4);assert.equal(await page.evaluate(()=>missilePackets.length),0);cases++;
+ await page.evaluate(()=>{
+  resetSlots();
+  packets=[];missilePackets=[];events=[];warnings=[];
+  window.addCustomDamages=(owner,damages,types)=>{damages.push('1d6');types.push('Custom');};
+  window.handleSpecialSpells=(name,damages,types)=>{damages.push('4');types.push('Empowered Evocation');};
+  window.intrusionChecks=[];
+  window.wayBeyond20ApplyOccultistIntrusion=async (args,context)=>intrusionChecks.push(context.slotAvailable);
+  window.missileCast=wb20CastMissilesFromList({name:'Magic Missile',source:'Wizard',level:1,current:()=>true});
+ });
+ await page.locator('.wb20-missile-form').waitFor();await finish();
+ assert.deepEqual(await page.evaluate(()=>[missilePackets[0].damages,intrusionChecks,wayBeyond20SpellSlotState(1).available]),
+     [['3d4+3','1d6','4'],[true],3],'a no-panel cast uses shared damage and slot-feature stages');
+ cases++;
  console.log('PASS Magic Missile composed browser: '+cases+' cases; arbitrary target counts, slot once, modern renamed spell rules, item charge buttons/Legacy source, no slot for wand, cancel/failure/stale/empty override.');
 };

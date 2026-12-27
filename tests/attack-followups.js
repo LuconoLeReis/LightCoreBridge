@@ -519,6 +519,27 @@ if (require.main === module) (async()=>{
         assert.equal(await c.wayBeyond20ContinueAttackDamage(id),false);
         assert.equal(count(c,'send:damage'),0);assert.ok(!c.log.some(x=>x.startsWith('thp:')));
     });
+    await test('an ordinary rendered attack shares one damage roll across local and VTT controls',async()=>{
+        const c=sandbox();
+        c.uuidv4=()=> 'same-rendered-attack';
+        const damage=[];
+        c.dndbeyondDiceRoller.handleRollRequest=async request=>{damage.push(request);return true;};
+        const base={rollAttack:true,rollDamage:false,damages:['1d8']};
+        const attacks=[{'critical-success':true,discarded:false}];
+        await c.wayBeyond20BindDeferredDamage(base,attacks,[]);
+        await c.wayBeyond20BindDeferredDamage(base,attacks,[]);
+        const reference=base['waybeyond20-attack-continuation'];
+        assert.equal(reference.tab,12);
+        assert.deepEqual(await Promise.all([
+            c.wayBeyond20ContinueAttackDamage(reference.id),
+            c.wayBeyond20ContinueAttackDamage(reference.id)
+        ]),[true,true]);
+        assert.equal(await c.wayBeyond20ContinueAttackDamage(reference.id),true);
+        assert.equal(damage.length,1);
+        assert.equal(damage[0].rollAttack,false);
+        assert.equal(damage[0].rollCritical,true);
+        assert.equal(damage[0]['waybeyond20-attack-continuation'],undefined);
+    });
     console.log('Attack follow-up checks passed. No live browser acceptance is implied.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 

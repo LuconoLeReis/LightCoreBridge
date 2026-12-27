@@ -1,3 +1,24 @@
+# LightCore Bridge 1.73.157 / 2.20.289
+
+- Keep one active Hide effect, including when a sheet has older duplicate Stealth entries.
+- Use the same damage and spell-feature processing for Magic Missile from Actions, the spell list, and an already-open spell pane.
+- Use the stated casting time to determine the action cost and retire stale Cast listeners after an extension reload.
+- Save Find Familiar's available spell rules and reopen the identified native Extra after link confirmation when necessary.
+
+# LightCore Bridge 1.73.156 / 2.20.288
+
+- Wait for D&D Beyond to load the Extras catalog before synchronizing a familiar. An existing native familiar of the same form can be offered for linking with confirmation.
+- Magic Missile reads the wand’s charge count from the spell list and displays the selected casting level once.
+
+# LightCore Bridge 1.73.155 / 2.20.287
+
+- Casting from the sheet uses the selected spell row and any previously read spell data. Casting and opening spell details are separate actions.
+- The damage controls on the D&D Beyond sheet and connected tabletop share one damage roll when they come from the same attack.
+
+# LightCore Bridge 1.73.154 / 2.20.286
+
+Find Familiar casting no longer depends on the wording of D&D Beyond’s source label. LightCore opens the familiar picker directly and leaves the details panel available for deliberate reading.
+
 # LightCore Bridge 1.73.153 / 2.20.285
 
 Find Familiar from Familiar Friend opens the familiar picker directly from the Actions casting chooser or the D&D Beyond Spells list. The selected slot or free use is recorded after the cast succeeds.

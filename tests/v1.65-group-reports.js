@@ -449,7 +449,7 @@ async function open(name, fn) {
             topLevelConst(characterSource, "WAYBEYOND20_REST_MINUTES"),
             topLevelConst(characterSource, "WAYBEYOND20_DURATION_MINUTES_PER_UNIT"),
             ...["wayBeyond20InstallLongRestTracker", "wayBeyond20GetTrackedSpellEffects", "wayBeyond20GetConcentrationEffect",
-                "wayBeyond20EffectKey", "wayBeyond20RemoveTrackedEffect",
+                "wayBeyond20EffectKey", "wayBeyond20RemoveTrackedEffect", "wayBeyond20IsTrackedHide", "wayBeyond20UniqueHideEffects",
                 "wayBeyond20NormalizeTalentText", "wayBeyond20TalentTextLower", "wayBeyond20WordToNumber",
                 "wayBeyond20ParseTalentDuration", "wayBeyond20EffectDurationMinutes",
                 "wayBeyond20EffectEndedByRest", "wayBeyond20ExpireEffectsForRest"].map(name => topLevelFunction(characterSource, name)),

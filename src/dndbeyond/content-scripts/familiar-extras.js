@@ -96,7 +96,13 @@ async function wb20SyncFamiliarExtras(owner=character, expectedCast=null) {
         const allRows=()=>Array.from(extras.querySelectorAll('.ct-extra-row'));
         const link=initial.nativeExtra?.baseUrl===initial.base.url ? initial.nativeExtra : null;
         const recovery=initial.nativeExtraAddStarted?.baseUrl===initial.base.url;
-        const candidates=allRows().filter(r=>rowName(r)===initial.name || recovery && rowName(r)===initial.base.name);
+        const candidates=allRows().filter(row=>{
+            if(rowName(row)===initial.name)return true;
+            if(rowName(row)!==initial.base.name)return false;
+            const group=row.closest('.ct-content-group,.ddbc-content-group');
+            const category=wb20FamiliarNativeText(group?.querySelector('.ct-content-group__header,.ddbc-content-group__header'));
+            return recovery || category==='Familiar';
+        });
         // An earlier Add may have stopped before D&D Beyond created anything. Only the
         // player can tell a missing creature from a slow one, so ask instead of refusing.
         const addAgain=!link && recovery && !candidates.length;
@@ -137,18 +143,34 @@ async function wb20SyncFamiliarExtras(owner=character, expectedCast=null) {
                 console.info('LightCore familiar Extras: link not accepted',!consent?'declined':interrupted?'interrupted':owner!==character?'owner changed':wb20Companions(owner)[0]?.castId!==initial.castId?'cast changed':'tab changed');
                 return false;
             }
+            const currentMatch=allRows().filter(candidate=>rowName(candidate)===rowName(row));
+            if(currentMatch.length!==1)throw Error('The selected native familiar changed before linking.');
+            row=currentMatch[0];
+            // The consent dialog can dismiss the native sidebar. Reacquire the
+            // selected Extra and verify its form again before any edit.
+            pane=await wb20FamiliarNativeOpen(row,current);
+            if(!Array.from(pane.querySelectorAll('img[alt]')).some(img=>img.getAttribute('alt')===initial.base.name))
+                throw Error('The selected native familiar form changed before linking.');
             pane=await wb20FamiliarNativeCustomize(pane,current);
         } else {
             const manage=wb20FamiliarNativeButton(extras,'Manage Extras');
             if(!manage)throw Error('Manage Extras is unavailable.');
             manage.click();
-            const sidebar=await wb20FamiliarNativeWait(()=>document.querySelector('[role="dialog"][aria-label="Information Sidebar"]') ||
-                Array.from(document.querySelectorAll('[role="dialog"]')).find(el=>wb20FamiliarNativeText(el).includes('Manage Extras')),current);
-            const category=sidebar.querySelector('[role="combobox"]');
-            if(!category)throw Error('The native Extras category control is unavailable.');
+            // D&D Beyond renders the sidebar shell before its async catalog.
+            const {sidebar,category}=await wb20FamiliarNativeWait(()=>{
+                const sidebar=Array.from(document.querySelectorAll('[role="dialog"]')).find(el=>
+                    Array.from(el.querySelectorAll('h1,h2,[role="heading"]')).some(heading=>wb20FamiliarNativeText(heading)==='Manage Extras'));
+                const category=sidebar?.querySelector('#extra-categoryButton,[role="combobox"]');
+                return category && !category.disabled && category.getAttribute('aria-disabled')!=='true' ? {sidebar,category} : null;
+            },current,20000);
             category.click();
-            const familiarChoice=await wb20FamiliarNativeWait(()=>Array.from(sidebar.querySelectorAll('[role="menu"] label')).find(el=>wb20FamiliarNativeText(el)==='Familiar') ||
-                Array.from(sidebar.querySelectorAll('[role="menu"] *')).find(el=>el.children.length===0 && wb20FamiliarNativeText(el)==='Familiar'),current);
+            const familiarChoice=await wb20FamiliarNativeWait(()=>{
+                const listId=category.getAttribute('aria-controls');
+                const choices=(listId && document.getElementById(listId)) || sidebar.querySelector('[role="menu"]');
+                if(!choices)return null;
+                return Array.from(choices.querySelectorAll('label,[role="option"]')).find(el=>wb20FamiliarNativeText(el)==='Familiar') ||
+                    Array.from(choices.querySelectorAll('*')).find(el=>el.children.length===0 && wb20FamiliarNativeText(el)==='Familiar');
+            },current);
             familiarChoice.click();
             const search=await wb20FamiliarNativeWait(()=>sidebar.querySelector('input[placeholder="Name, Type, Subtype, Habitat, Tag, etc."]'),current);
             wb20FamiliarNativeInput(search,initial.base.name);

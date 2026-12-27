@@ -32,13 +32,18 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
      };
      sidebar.querySelector('#hp').onclick=()=>{sidebar.querySelector('#hp-editor').innerHTML='<input type="number" data-testid="current-hp-input">';const input=sidebar.querySelector('[data-testid="current-hp-input"]');input.value=record.hp;input.addEventListener('change',e=>{record.hp=Number(e.target.value);draw();});};
    }
-   document.querySelector('.ct-extras > button').onclick=()=>{document.querySelector('#sidebar').innerHTML='<div role="dialog" aria-label="Information Sidebar"><h1>Manage Extras</h1><div role="combobox">Category</div><div id="choices"></div><div id="catalog"></div></div>';
-     const sidebar=document.querySelector('#sidebar');sidebar.querySelector('[role=combobox]').onclick=()=>{sidebar.querySelector('#choices').innerHTML='<div role="menu"><label>Familiar</label></div>';sidebar.querySelector('label').onclick=()=>{
+   document.querySelector('.ct-extras > button').onclick=()=>{document.querySelector('#sidebar').innerHTML='<div role="dialog" aria-label="Information Sidebar"><h1>Manage Extras</h1><div id="category"></div><div id="choices"></div><div id="catalog"></div></div>';
+     const sidebar=document.querySelector('#sidebar');
+     setTimeout(()=>{
+     if(!sidebar.querySelector('#category'))return;
+     sidebar.querySelector('#category').innerHTML='<button id="extra-categoryButton" role="combobox" aria-controls="extra-categoryDropdown">Category</button>';
+     sidebar.querySelector('[role=combobox]').onclick=()=>{sidebar.querySelector('#choices').innerHTML='<div id="extra-categoryDropdown"><label><input type="radio" name="extra-category" value="2">Familiar</label></div>';sidebar.querySelector('label').onclick=()=>{
        sidebar.querySelector('#choices').innerHTML='<input placeholder="Name, Type, Subtype, Habitat, Tag, etc.">';
        sidebar.querySelector('input').addEventListener('change',()=>{sidebar.querySelector('#catalog').innerHTML='<div class="ddbc-collapsible__header-content"><div class="ddbc-collapsible__heading">Owl</div><span class="styles_name__test">Monster Manual</span><button>Add</button></div>';
-         sidebar.querySelector('button').onclick=()=>{records.push({id:++serial,name:'Owl',hp:1,maxHP:1,notes:''});draw();};
+         sidebar.querySelector('#catalog button').onclick=()=>{records.push({id:++serial,name:'Owl',hp:1,maxHP:1,notes:''});draw();};
        });
      };};
+     },150);
    };
    var wayBeyond20NativeCastPending=false;function wb20ValidFamiliarProfile(p){return p;}
    var consent=false;async function wayBeyond20ConfirmChoice(){return consent;}
@@ -53,6 +58,15 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
   assert.deepEqual(await page.evaluate(()=>records.map(r=>[r.name,r.hp,r.maxHP])),[['Testwing',32,32]],'resummon resets native damage to the newly rolled HP');
   assert.equal(await page.evaluate(async()=>{delete familiar.nativeExtra;consent=false;return wb20SyncFamiliarExtras(owner);}),false,'existing name requires consent before linking');
   assert.equal(await page.evaluate(()=>records.length),1);
+  assert.equal(await page.evaluate(async()=>{
+    const rows=document.querySelector('#rows'),group=document.createElement('div');
+    group.className='ct-content-group';
+    group.innerHTML='<div class="ct-content-group__header">Familiar</div>';
+    rows.before(group);group.append(rows);
+    records[0].name='Owl';draw();delete familiar.nativeExtra;consent=true;
+    return wb20SyncFamiliarExtras(owner);
+  }),true,'a native base-form Owl in the Familiar section can be linked with consent');
+  assert.deepEqual(await page.evaluate(()=>records.map(r=>r.name)),['Testwing'],'linking the existing Owl does not add a second creature');
   assert.equal(await page.evaluate(async()=>{consent=true;return wb20SyncFamiliarExtras(owner);}),true,'confirmed existing native Owl is linked without a duplicate');
   assert.equal(await page.evaluate(()=>{const other={_id:'other'};return wb20SyncFamiliarExtras(other);}),false);
   assert.equal(await page.evaluate(()=>wb20SyncFamiliarExtras(owner,'old-cast')),false);
@@ -74,6 +88,12 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
   // A real browser click in our confirmation must not trip the trusted-input interruption guard.
   await page.evaluate(()=>{
     delete familiar.nativeExtra;
+    const showConfirm=wb20FeatureForm;
+    wb20FeatureForm=async (...args)=>{
+      const result=await showConfirm(...args);
+      document.querySelector('#sidebar').innerHTML='';
+      return result;
+    };
     wayBeyond20ConfirmChoice=actualNativeConfirm;
     window.trustedLink=wb20SyncFamiliarExtras(owner);
   });

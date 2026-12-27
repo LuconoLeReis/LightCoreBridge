@@ -36,9 +36,11 @@ function wb20MissileChargeOptions(owner,name,source) {
     return Array.from(document.querySelectorAll('.ct-spells-spell,.ddbc-spells-spell')).flatMap(row=>{
         const identity=wayBeyond20NativeSpellIdentity(row);
         if(!identity || identity.name!==name || identity.source!==source)return [];
+        const count=row.querySelector('.ct-spells-spell__notes,.ddbc-spells-spell__notes')?.textContent.match(/\bCharges?\s*\(\s*(\d+)\s*\/\s*(\d+)\s*\)/i);
+        const remaining=count && Number(count[1])<=Number(count[2]) ? Number(count[1]) : null;
         return Array.from(row.querySelectorAll('.ct-spells-spell__action button,.ddbc-spells-spell__action button')).flatMap(button=>{
             const action=button.textContent.trim().toLowerCase(), match=action.match(/(\d+)\s*c$/i);
-            return match && identity.level>=1 && identity.level<=9 ? [{level:identity.level,charges:Number(match[1]),action,identity,disabled:button.disabled || button.getAttribute('aria-disabled')==='true'}] : [];
+            return match && identity.level>=1 && identity.level<=9 ? [{level:identity.level,charges:Number(match[1]),remaining,action,identity,disabled:button.disabled || button.getAttribute('aria-disabled')==='true'}] : [];
         });
     });
 }
@@ -79,24 +81,26 @@ function wb20MissileApply(args, plan) {
     args.advantage=RollType.NORMAL;
     args['critical-damages']=[]; args['critical-damage-types']=[];
     args['waybeyond20-magic-missile']={...allocation,damageOffset:index,rule:'magic-missile'};
-    args['cast-at']=`${allocation.level}${['th','st','nd','rd'][allocation.level%10] || 'th'} Level`;
+    args['cast-at']=`${allocation.level}${['th','st','nd','rd'][allocation.level%10] || 'th'}`;
     return true;
 }
 
-async function wb20CastMissilesFromList({name, source, level, description = "", range = "", current, nativeCast, mode = "slot"}) {
-    const plan = await wb20MissilePrepare({name, source, level, description, nativeCast,
-        listCast: {current, mode}});
-    if (!plan || !plan.current()) return false;
-    const properties = {"Casting Time": "1 Action", "Range/Area": range, "Components": "V/S"};
-    const args = await buildAttackRoll(character, "spell", name, description, properties, ["1d4+1"], ["Force"], null);
-    if (!args || !plan.current() || !wb20MissileApply(args, plan)) return false;
-    args["casting-time"] = properties["Casting Time"];
-    args.components = properties.Components;
-    args.range = range;
-    wayBeyond20AttachActivationResource(args, properties, null, null, {name, rollType: "spell-attack"});
-    if (!await wayBeyond20ConfirmCastingConflicts(name, args.components, false) || !plan.current()) return false;
-    wayBeyond20CommitAfterDispatch(args, plan.commit);
-    return sendRollWithCharacter("spell-attack", args.damages[0], args);
+function wb20CastMissilesFromList({name, source, level, description = "", range = "", current, nativeCast, mode = "slot"}) {
+    return execute("ct-spell-pane", {
+        nativeCast: nativeCast ?? false,
+        selectedSpellSlot: level,
+        spellData: {
+            identity: {name, source, level},
+            description,
+            properties: {"Casting Time": "1 Action", "Range/Area": range, Components: "V/S", Duration: "Instantaneous"},
+            damages: [{amount: "1d4+1", type: "Force"}],
+            healing: [],
+            tempHP: [],
+            school: "1st Level Evocation",
+            ritual: false,
+            missileCast: {current, mode}
+        }
+    });
 }
 
 function wb20MissileActionSlots(owner, level = null, expectedAvailable = null) {
@@ -130,8 +134,11 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
     const esc=wayBeyond20EscapeFollowupText;
     const paneUse=/^use$/i.test(document.querySelector('.ct-spell-caster__casting-action > button,.ddbc-spell-caster__casting-action > button')?.textContent.trim() || '');
     const chargeControl=document.querySelector('.ct-spell-caster__casting-action-count--limited-use');
-    const chargeMode=!listCast && !!chargeControl && /charge/i.test(chargeControl.parentElement.textContent);
-    const chargeAvailable=chargeMode && /^\d+$/.test(chargeControl.textContent.trim()) ? Number(chargeControl.textContent.trim()) : null;
+    const paneCharge = chargeControl && /charge/i.test(chargeControl.parentElement.textContent) &&
+        (wb20SpellDisplayName(document.querySelector('.ct-spell-pane')) || wb20SpellDisplayName(document))===name &&
+        wb20SpellSource(document.querySelector('.ct-spell-pane'))===source ? chargeControl : null;
+    const chargeMode=listCast ? listCast.mode === 'charges' : !!paneCharge;
+    const chargeAvailable=chargeMode && /^\d+$/.test(paneCharge?.textContent.trim() || '') ? Number(paneCharge.textContent.trim()) : null;
     let chargeOptions=[];
     const free=listCast ? listCast.mode === "free" : paneUse;
     let selected=Math.min(9,Math.max(1,level || 1)), groups=[{name:'',missiles:wb20MissileCount(selected)}];
@@ -158,7 +165,10 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
         let freeChosen=free;
         for (;;) {
             const total=wb20MissileCount(selected);
-            const options=chargeMode ? (chargeOptions.length?chargeOptions:[{level:selected,charges:selected}]).map(option=>`<option value="${option.level}"${option.level===selected?' selected':''}>Level ${option.level}: ${option.level+2} missiles (${option.charges} charges; ${chargeAvailable===null?'remaining unknown':chargeAvailable+' left'})</option>`) : Array.from({length:9},(_,i)=>{
+            const options=chargeMode ? (chargeOptions.length?chargeOptions:[{level:selected,charges:selected}]).map(option=>{
+                const remaining=option.remaining ?? chargeAvailable;
+                return `<option value="${option.level}"${option.level===selected?' selected':''}>Level ${option.level}: ${option.level+2} missiles (${option.charges} ${option.charges===1?'charge':'charges'}; ${remaining===null?'remaining unknown':remaining+' left'})</option>`;
+            }) : Array.from({length:9},(_,i)=>{
                 const n=i+1, count=pools[n]?.available;
                 return `<option value="${n}"${n===selected&&!freeChosen?' selected':''}>Level ${n}: ${n+2} missiles (${count===undefined?'slots unknown':count+' slots left'})</option>`;
             });
@@ -202,7 +212,9 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
                 ? (await readActionPools()).find(pool => pool.level === selected) : null;
             if (!current()) return null;
             const state=chargeMode ? {available:chargeAvailable} : nativeState || actionState || (!listCast ? pools[selected] : null);
-            const chargeUnverified=chargeMode && (!chargeChoice || chargeAvailable===null || chargeAvailable<chargeChoice.charges || chargeChoice.disabled);
+            const remaining=chargeChoice?.remaining ?? chargeAvailable;
+            const chargeUnverified=chargeMode && (!chargeChoice || chargeChoice.disabled ||
+                (remaining!==null && remaining<chargeChoice.charges) || (!listCast && remaining===null));
             if(chargeUnverified || (!chargeMode && !freeChosen && (!state || state.available===0))){
                 const message = chargeMode
                     ? 'LightCore cannot verify the item charges. If you cast, check and record the charges manually.'
@@ -224,11 +236,11 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
                 const pay=async()=>{
                     const live=wb20MissileChargeOptions(owner,name,source).filter(option=>option.level===selected && option.charges===chargeChoice.charges && !option.disabled);
                     if(live.length!==1){alertify.warning('Magic Missile was sent, but its item charge control changed. Check charges manually; do not cast again.');return;}
-                    const counter=document.querySelector('.ct-spell-caster__casting-action-count--limited-use')?.textContent.trim();
+                    const counter=live[0].remaining ?? (paneCharge?.isConnected ? paneCharge.textContent.trim() : null);
                     if(counter && /^\d+$/.test(counter) && Number(counter)<chargeChoice.charges){alertify.warning('Magic Missile was sent, but the item charges changed before payment. Check charges manually; no spell slot was spent.');return;}
                     wayBeyond20CommitNativeSpellCast(owner,live[0].identity,live[0].action)();
                 };
-                if(typeof wb20QuickVisitSpells==='function'){
+                if(!listCast && typeof wb20QuickVisitSpells==='function'){
                     const result=await wb20QuickVisitSpells(async()=>{await pay();return true;});
                     if(!result && owner===character)alertify.warning('Magic Missile was sent; check item charges manually. No spell slot was spent.');
                 }else await pay();
@@ -245,7 +257,7 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
                 }
                 if(!success)alertify.warning('Magic Missile was sent, but slot payment was not verified. Check the counter; do not cast again to retry payment.');
             })();
-            return {...allocation,current,commit};
+            return {...allocation,current,commit,slotAvailable:!chargeMode && !freeChosen && (state?.available > 0)};
         }
     } finally{wb20MissileDialogs.delete(owner);}
 }

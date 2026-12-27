@@ -41,7 +41,7 @@ const OPTIONAL_UTILS_FUNCTIONS = ["wayBeyond20ExtensionContextAvailable", "wayBe
 const CHARACTER_FUNCTIONS = ["sendRollWithCharacter", "addEffect"];
 const OPTIONAL_CHARACTER_FUNCTIONS = ["wayBeyond20DispatchRollWithCharacter", "wayBeyond20RestoreCharacterSheetTab",
     "wayBeyond20CommitAfterDispatch", "wayBeyond20CommitRollSettings", "wayBeyond20CommitSpellRollSettings",
-    "wayBeyond20CreateSpellEffectPlan", "wayBeyond20AddSpellEffectToSettings"];
+    "wayBeyond20CreateSpellEffectPlan", "wayBeyond20IsTrackedHide", "wayBeyond20UniqueHideEffects", "wayBeyond20AddSpellEffectToSettings"];
 
 // runtime modes: "ok" (Roll20 answered), "no-vtt" (background: no VTT, local display), "throw" (orphaned
 // script: sendMessage throws), "last-error" (callback with lastError), "no-id" (runtime.id gone).

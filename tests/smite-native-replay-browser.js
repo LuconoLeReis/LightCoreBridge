@@ -49,7 +49,7 @@ function fn(name) {
                 function wayBeyond20ActiveCharacterSheetTab(){return null;}
                 function wayBeyond20CharacterSheetTab(){return null;}
                 var alertify = {warning(message){throw Error(message);}};
-                ${["wayBeyond20NativeSpellIdentity", "wayBeyond20CommitNativeSpellCast", "wayBeyond20InstallNativeSpellCasting",
+                ${["wayBeyond20NativeSpellIdentity", "wayBeyond20CommitNativeSpellCast", "wayBeyond20DDBRollInputAvailable", "wayBeyond20InstallNativeSpellCasting",
                     "wayBeyond20NormalizeFeatureLabel", "wayBeyond20PaladinSmiteUseTextIsUsed", "wayBeyond20LivePaladinSmiteUse",
                     "wayBeyond20WaitForPaladinSmiteUsed", "wayBeyond20SpendPaladinSmiteFreeUse"].map(fn).join("\n")}
                 async function wayBeyond20RunNativeSpellCast(){casts++;}

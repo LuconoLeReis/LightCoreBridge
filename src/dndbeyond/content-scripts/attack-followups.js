@@ -3,6 +3,28 @@
 let wayBeyond20AttackFollowupQueue = Promise.resolve();
 const wayBeyond20PendingAttackDamage = new Map();
 
+async function wayBeyond20BindDeferredDamage(request, attacks = [], damages = []) {
+    if (!request.rollAttack || request.rollDamage || request["waybeyond20-managed-damage"] ||
+        request["waybeyond20-attack-continuation"] || !request.damages?.length ||
+        !attacks.length || damages.length) return;
+    const owner = character;
+    const id = uuidv4();
+    // Claim this request before awaiting the tab lookup. The local card and
+    // every rendered destination get the same continuation.
+    const continuation = {id,tab:null};
+    request["waybeyond20-attack-continuation"] = continuation;
+    const critical = !!request.rollCritical || attacks.some(roll=>!roll.discarded && roll["critical-success"]);
+    wayBeyond20PendingAttackDamage.set(id,{ready:true,owner,run:()=>{
+        const damage = {...request,rollAttack:false,rollDamage:true,rollCritical:critical,sendMessage:true};
+        delete damage["waybeyond20-attack-continuation"];
+        return dndbeyondDiceRoller.handleRollRequest(damage);
+    }});
+    if (wayBeyond20PendingAttackDamage.size > 100)
+        wayBeyond20PendingAttackDamage.delete(wayBeyond20PendingAttackDamage.keys().next().value);
+    const target = await wayBeyond20SendRuntimeMessage({action:"get-current-tab"});
+    if (owner === character && target.ok && Number.isInteger(target.response?.id)) continuation.tab = target.response.id;
+}
+
 function wayBeyond20QueueAttackFollowup(args, eligible) {
     if (eligible) args["waybeyond20-smite-eligible"] = true;
 }
@@ -228,7 +250,10 @@ function wayBeyond20ContinueAttackDamage(id) {
     if (pending.running) return pending.running;
     if (pending.declined) return Promise.resolve(false);
     // Keep the resolved promise: repeated clicks/forwarded callbacks never reroll or spend.
-    pending.running = wayBeyond20AttackFollowupQueue.then(() => wayBeyond20FinishAttackDamage(pending));
+    pending.running = wayBeyond20AttackFollowupQueue.then(() => {
+        if (pending.owner !== character) return false;
+        return pending.run ? pending.run() : wayBeyond20FinishAttackDamage(pending);
+    });
     wayBeyond20AttackFollowupQueue = pending.running.catch(() => {});
     return pending.running;
 }

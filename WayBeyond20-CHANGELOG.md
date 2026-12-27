@@ -1,3 +1,22 @@
+# LightCore Bridge 1.73.157 / 2.20.289
+
+- Keep one active Hide effect, including when a sheet has older duplicate Stealth entries.
+- Use the same damage and spell-feature processing for Magic Missile from Actions, the spell list, and an already-open spell pane.
+- Use the stated casting time to determine the action cost and retire stale Cast listeners after an extension reload.
+- Save Find Familiar's available spell rules and reopen the identified native Extra after link confirmation when necessary.
+
+# LightCore Bridge 1.73.156 / 2.20.288
+
+Wait for the current native Extras category controls and read visible Magic Missile wand charges without using the spell details panel.
+
+# LightCore Bridge 1.73.155 / 2.20.287
+
+Shared spell casting no longer opens the details panel. Manual damage controls for the same rendered attack resolve together on the source character sheet.
+
+# LightCore Bridge 1.73.154 / 2.20.286
+
+Recognize supported Find Familiar casts independently of their source-label formatting and skip passive Find Familiar panel reads.
+
 # LightCore Bridge 1.73.153 / 2.20.285
 
 Route Familiar Friend casts from the spell list and Actions chooser to the familiar picker without opening the native spell pane.

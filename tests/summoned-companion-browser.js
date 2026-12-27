@@ -32,7 +32,7 @@ const char='src/dndbeyond/content-scripts/character.js',util='src/dndbeyond/base
  function addEffect(args,name){(args.effects||=[]).push(name);}
  `});
  await page.addScriptTag({content:[fn('src/common/utils.js','cleanRoll'),fn('src/common/utils.js','reMatchAll'),fn(util,'damagesToCrits'),fn(util,'wayBeyond20TrackRollDelivery'),fn(util,'sendRoll'),
-  ...['wayBeyond20ParseEffectLevel','wayBeyond20GenerateEffectId','wayBeyond20CurrentCharacterName','wayBeyond20OwnerLevel','wayBeyond20CleanEffectText','wayBeyond20EscapeRegExp','wayBeyond20BuildKnownSpellEffectData','wayBeyond20BuildSpellEffect','wayBeyond20AddSpellEffectToSettings','wayBeyond20CreateSpellEffectPlan','wayBeyond20GetTrackedSpellEffects','wayBeyond20GetConcentrationEffect','wb20SetActionRange','wb20DecorateActionValues'].map(n=>fn(char,n)),
+  ...['wayBeyond20ParseEffectLevel','wayBeyond20GenerateEffectId','wayBeyond20CurrentCharacterName','wayBeyond20OwnerLevel','wayBeyond20CleanEffectText','wayBeyond20EscapeRegExp','wayBeyond20BuildKnownSpellEffectData','wayBeyond20BuildSpellEffect','wayBeyond20IsTrackedHide', 'wayBeyond20UniqueHideEffects', 'wayBeyond20AddSpellEffectToSettings','wayBeyond20CreateSpellEffectPlan','wayBeyond20GetTrackedSpellEffects','wayBeyond20GetConcentrationEffect','wb20SetActionRange','wb20DecorateActionValues'].map(n=>fn(char,n)),
   fn('src/dndbeyond/content-scripts/feature-rules.js','wb20SetActionNote')].join('\n')});
  await page.addScriptTag({content:read('src/dndbeyond/base/monster.js')+'\n'+read('src/dndbeyond/base/attack-workflow.js')+'\n'+read('src/dndbeyond/base/attack-workflow-stat-block.js')});
  await page.addScriptTag({path:path.join(root,'src/dndbeyond/content-scripts/resources.js')});

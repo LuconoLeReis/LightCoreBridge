@@ -234,6 +234,8 @@ class DNDBDisplayer {
         return req;
     }
     async sendMessage(request, title, html, character, whisper, play_sound, source, attributes, description, attack_rolls, roll_info, damage_rolls, total_damages, open) {
+        const continuationReady = typeof wayBeyond20BindDeferredDamage === "function" ?
+            wayBeyond20BindDeferredDamage(request,attack_rolls,damage_rolls).catch(()=>{}) : null;
         const args=[request,title,html,character,whisper,play_sound,source,attributes,description,
             attack_rolls,roll_info,damage_rolls,total_damages,open];
         const delivery=typeof wayBeyond20RollDeliveries !== "undefined" ? wayBeyond20RollDeliveries.get(request) : null;
@@ -288,6 +290,7 @@ class DNDBDisplayer {
         };
         if (request["waybeyond20-local-only"]) {showLocal();return;}
         try {
+            if (continuationReady) await continuationReady;
             const req=await this.sendMessageToDOM(...args);
             const outcome=await wayBeyond20SendRuntimeMessage(req);
             // Do not call handleRollError here: it can reroll a raw request or

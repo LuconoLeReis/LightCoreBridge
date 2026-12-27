@@ -19,8 +19,9 @@ module.exports=async(page,root)=>{
    host.append(row);
   }
   window.casts=[];window.requests=[];window.slotPayments=0;
-  window.wayBeyond20RunNativeSpellCast=async(row,action)=>{
-   const identity=wayBeyond20NativeSpellIdentity(row);casts.push({...identity,label:undefined,action});
+  window.wayBeyond20RunNativeSpellCast=async(row,action,options)=>{
+   if(options?.unpaid) {await execute('ct-spell-pane',{nativeCast:options.unpaid});return true;}
+   const identity=wayBeyond20NativeSpellIdentity(row);casts.push({...identity,label:undefined,action:action || 'cantrip'});
    if(/cast$/.test(action)){slotCounts[identity.level]--;slotPayments++;}
   };
   window.execute=async()=>{casts.push({name:'Spark',level:0,action:'cantrip'});};

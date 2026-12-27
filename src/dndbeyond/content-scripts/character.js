@@ -3330,7 +3330,7 @@ function wayBeyond20WordToNumber(value) {
 
 function wayBeyond20ParseTalentActivation(castingTime="", description="") {
     const raw = wayBeyond20NormalizeTalentText(castingTime || "");
-    const text = wayBeyond20TalentTextLower(`${castingTime || ""} ${description || ""}`);
+    const text = wayBeyond20TalentTextLower(raw || description);
     const activation = {
         raw,
         type: "",
@@ -3864,6 +3864,20 @@ async function wayBeyond20ApplySpellEffectWithTargets(character, effect, talent,
     return plan;
 }
 
+function wayBeyond20IsTrackedHide(effect) {
+    return String(effect?.name || "").trim().toLowerCase() === "stealth" &&
+        effect.source === "Hide Action" &&
+        Array.isArray(effect.conditions) &&
+        effect.conditions.some(condition => String(condition).trim().toLowerCase() === "invisible");
+}
+
+function wayBeyond20UniqueHideEffects(effects) {
+    if (!Array.isArray(effects)) return [];
+    // Stored effects are appended in application order. Keep the newest active Hide.
+    const lastHide = effects.findLastIndex(wayBeyond20IsTrackedHide);
+    return effects.filter((effect, index) => index === lastHide || !wayBeyond20IsTrackedHide(effect));
+}
+
 function wayBeyond20AddSpellEffectToSettings(character, settings_to_change, effect) {
     if (!character || !settings_to_change || !effect || !effect.name) return { activeEffects: [], concentration: null };
     // An earlier effect in the same batch is already in settings_to_change but not yet saved.
@@ -3883,7 +3897,7 @@ function wayBeyond20AddSpellEffectToSettings(character, settings_to_change, effe
         activeEffects = activeEffects.filter(active => !(active.summon &&
             active.summon.spellName === effect.summon.spellName && active.characterId === effect.characterId));
     }
-    activeEffects.push(effect);
+    activeEffects = wayBeyond20UniqueHideEffects([...activeEffects, effect]);
     settings_to_change["waybeyond20-active-effects"] = activeEffects;
     if (effect.concentration) {
         settings_to_change["waybeyond20-concentration"] = effect;
@@ -3931,7 +3945,7 @@ function wayBeyond20GetTrackedSpellEffects() {
     if (!character) return [];
     const effects = character.getSetting("waybeyond20-active-effects", []);
     if (!Array.isArray(effects)) return [];
-    return effects.filter(effect => effect && effect.name);
+    return wayBeyond20UniqueHideEffects(effects).filter(effect => effect && effect.name);
 }
 
 function wayBeyond20GetConcentrationEffect() {
@@ -5908,7 +5922,9 @@ function wayBeyond20RemoveTrackedEffect(effectKey) {
     if (!character || !effectKey) return;
     const existing = character.getSetting("waybeyond20-active-effects", []);
     const removedEffect = Array.isArray(existing) ? existing.find(effect => wayBeyond20EffectKey(effect) === effectKey) : null;
-    const activeEffects = Array.isArray(existing) ? existing.filter(effect => wayBeyond20EffectKey(effect) !== effectKey) : [];
+    const clearHide = wayBeyond20IsTrackedHide(removedEffect);
+    const activeEffects = wayBeyond20UniqueHideEffects(existing).filter(effect =>
+        wayBeyond20EffectKey(effect) !== effectKey && !(clearHide && wayBeyond20IsTrackedHide(effect)));
     const concentration = character.getSetting("waybeyond20-concentration", null);
     const settings_to_change = {
         "waybeyond20-active-effects": activeEffects
@@ -7752,43 +7768,73 @@ function wayBeyond20CommitNativeSpellCast(owner, identity, action) {
     };
 }
 
-async function wayBeyond20RunNativeSpellCast(row, action) {
+function wayBeyond20ReadSpellRow(row, identity, known = {}) {
+    const cell = key => row.querySelector(`.ct-spells-spell__${key},.ddbc-spells-spell__${key}`);
+    const text = element => element?.textContent.trim() || "";
+    const timing = cell("activation");
+    const attack = cell("attacking") || cell("tohit");
+    const attackText = text(attack);
+    const hit = /^[+−-]\s*\d+$/.test(attackText) ? attackText.replace("−","-") : null;
+    const save = [attackText, ...Array.from(attack?.querySelectorAll("[data-original-title],[aria-label]") || [],
+        node => node.getAttribute("data-original-title") || node.getAttribute("aria-label") || "")]
+        .map(value=>value.match(/\b(STR|DEX|CON|INT|WIS|CHA)\b.*?\b(\d+)\b/i)).find(Boolean);
+    const range = cell("range");
+    const properties = {
+        "Casting Time": timing?.querySelector("[data-original-title]")?.getAttribute("data-original-title") || text(timing) || known.properties?.["Casting Time"] || "",
+        "Range/Area": text(range) || known.properties?.["Range/Area"] || "",
+        "Duration": known.properties?.Duration || "",
+        "Components": known.components || known.properties?.Components || "",
+        "To Hit": hit ?? "--"
+    };
+    if (save) properties["Attack/Save"] = `${save[1].toUpperCase()} ${save[2]}`;
+    const damages = [], healing = [];
+    const effect = cell("damage");
+    const values = effect?.querySelectorAll(".ddbc-damage__value,.ct-damage__value,.ddbc-spell-damage-effect__damage") || [];
+    for (const value of values) {
+        if (Array.from(values).some(other=>other!==value && value.contains(other))) continue;
+        const formula = wb20QuickSimpleFormula(text(value));
+        if (!formula) continue;
+        const group = value.closest(".ddbc-damage,.ct-damage,.ddbc-spell-damage-effect") || effect;
+        const kind = group?.querySelector(".ddbc-damage-type-icon,.ct-damage-type-icon,.ddbc-healing-icon,.ct-healing-icon");
+        const title = kind?.getAttribute("aria-label") || kind?.querySelector("[data-original-title]")?.getAttribute("data-original-title") || "";
+        if (/healing/i.test(title) || kind?.matches(".ddbc-healing-icon,.ct-healing-icon")) healing.push(formula);
+        else damages.push({amount:formula,type:title.replace(/ damage$/i,"")});
+    }
+    return {identity,description:known.description || "",properties,hit,damages,healing,
+        tempHP:[],ritual:!!row.querySelector("ddbc-ritual-icon,[class*='__icon--ritual']"),
+        school:known.school || "", aoe:known.aoe};
+}
+
+async function wayBeyond20RunNativeSpellCast(row, action, options = {}) {
     const owner = character;
     const identity = wayBeyond20NativeSpellIdentity(row);
     if (!identity) return;
     try {
-        if (/(?:cast|use)$/i.test(action) && typeof wb20IsFamiliarFriendCast === "function" && wb20IsFamiliarFriendCast(identity))
-            return await wb20CastFamiliarFromList(identity, action);
         const key = JSON.stringify([identity.name, identity.source, identity.level]);
-        const description = typeof wb20QuickSettings === "function" ? wb20QuickSettings(owner).descriptions?.[key] : "";
-        if (/(?:cast|use)$/i.test(action) && typeof wb20SpellRuleIdentity === "function" &&
+        const remembered = typeof wb20QuickSettings === "function" ? wb20QuickSettings(owner) : {};
+        const description = remembered.descriptions?.[key] || "";
+        if (/(?:cast|use|\d+\s*c)$/i.test(action) && typeof wb20IsFindFamiliarCast === "function" &&
+            wb20IsFindFamiliarCast(identity, description))
+            return await wb20CastFamiliarFromList(identity, action, description);
+        if (/(?:cast|use|\d+\s*c)$/i.test(action) && typeof wb20SpellRuleIdentity === "function" &&
             wb20SpellRuleIdentity(identity.name, description) === "Magic Missile") {
             const tab = wayBeyond20ActiveCharacterSheetTab();
-            const mode = /use$/i.test(action) ? "free" : "slot";
+            const mode = /\d+\s*c$/i.test(action) ? "charges" : /use$/i.test(action) ? "free" : "slot";
             return await wb20CastMissilesFromList({...identity, description, mode,
                 range: row.querySelector(".ct-spells-spell__range,.ddbc-spells-spell__range")?.textContent.trim(),
                 current: () => wayBeyond20ActiveCharacterSheetTab() === tab,
                 nativeCast: wayBeyond20CommitNativeSpellCast(owner, identity, action)
             });
         }
+        if (!row.isConnected || owner !== character) return false;
         resetHijackQuickRollState();
-        if (!wayBeyond20NativeSpellPaneMatches(identity)) {
-            // Reuse the normal spell-name route so DDB supplies complete live rules.
-            // Force a fresh pane when its previous casting level/source differs.
-            if (document.querySelector(".ct-spell-pane")) $(".ddbc-character-tidbits__menu-callout").trigger("click");
-            identity.label.click();
-        }
-        for (let attempt = 0; attempt < 20 && character === owner; attempt++) {
-            if (wayBeyond20NativeSpellPaneMatches(identity, /cast$/i.test(action))) {
-                await execute("ct-spell-pane", {
-                    nativeCast: wayBeyond20CommitNativeSpellCast(owner, identity, action),
-                    selectedSpellSlot: /cast$/i.test(action) ? identity.level : null
-                });
-                return;
-            }
-            await new Promise(resolve => setTimeout(resolve, 75));
-        }
-        alertify.warning("The selected spell details did not finish opening. No use was spent; please try again from its spell pane.");
+        const nativeCast = options.unpaid ? options.unpaid :
+            /(?:cast|use|\d+\s*c)$/i.test(action) ? wayBeyond20CommitNativeSpellCast(owner,identity,action) : false;
+        const spellData = wayBeyond20ReadSpellRow(row,identity,{...remembered.details?.[key],
+            description,components:remembered.components?.[key]});
+        return await execute("ct-spell-pane", {spellData,nativeCast,
+            selectedSpellSlot: /cast$/i.test(action) ? identity.level : null,
+            attack_context:options.attack_context,force_roll_mode:options.force_roll_mode});
     } catch (error) {
         console.warn("WayBeyond20: native spell cast failed", error);
         alertify.warning("The spell could not complete. Please check its effect and resource counters before retrying.");
@@ -7799,6 +7845,7 @@ function wayBeyond20InstallNativeSpellCasting() {
     if (window.__wayBeyond20NativeSpellCastingInstalled) return;
     window.__wayBeyond20NativeSpellCastingInstalled = true;
     document.addEventListener("click", event => {
+        if (!wayBeyond20DDBRollInputAvailable()) return;
         const button = event.target && event.target.closest && event.target.closest("button");
         if (!button || button.disabled || wayBeyond20NativeCastReplays.has(button)) return;
         if (!event.isTrusted && button.hasAttribute("data-waybeyond20-resource-replay")) return;
@@ -10024,7 +10071,7 @@ async function wayBeyond20ApplyOccultistIntrusion(rollProperties, context) {
         !wayBeyond20CharacterHelperEnabled("wizard-occultist-intrusion-helper") || !wayBeyond20HasOccultistIntrusion()) return null;
     const castLevel = wayBeyond20SpellCastLevel(context.level, context.castas);
     if (castLevel < 1) return null;
-    const visibleSlot = wayBeyond20AvailableSpellSlots().some(slot => slot.level === castLevel && slot.available > 0);
+    const visibleSlot = context.slotAvailable ?? wayBeyond20AvailableSpellSlots().some(slot => slot.level === castLevel && slot.available > 0);
     if (!visibleSlot) return null;
 
     const choice = await dndbeyondDiceRoller.queryGeneric(
@@ -10097,19 +10144,30 @@ function wayBeyond20SpellIconCastCommit(level, castas, name) {
     })();
 }
 
-async function rollSpell(force_display = false, force_to_hit_only = false, force_damages_only = false, nativeCast = null, force_roll_mode = null, attack_context = null, selectedSpellSlot = null) {
-    const properties = propertyListToDict($(".ct-spell-pane .ct-spell-detail [role=list] > div"));
+async function rollSpell(force_display = false, force_to_hit_only = false, force_damages_only = false, nativeCast = null, force_roll_mode = null, attack_context = null, selectedSpellSlot = null, spellData = null) {
+    const currentOwner = character;
+    const currentTurn = spellData ? wayBeyond20AttackActivationTurnKey() : null;
+    const activeTab = () => wayBeyond20ActiveCharacterSheetTab()?.textContent.trim();
+    const currentTab = spellData ? activeTab() : null;
+    const current = () => !spellData || (currentOwner === character && currentTurn === wayBeyond20AttackActivationTurnKey() &&
+        currentTab === activeTab());
+    const properties = spellData?.properties || propertyListToDict($(".ct-spell-pane .ct-spell-detail [role=list] > div"));
     //console.log("Properties are : " + String(properties));
-    const spell_source = typeof wb20SpellSource === 'function' ? wb20SpellSource(document.querySelector('.ct-spell-pane')) :
-        ($(".ct-sidebar__header-parent").text() || $(".ct-sidebar__header > div").first().text());
-    const spell_full_name = $(".ct-sidebar__heading .ct-spell-name,.ct-sidebar__heading .ddbc-spell-name, .ct-sidebar__heading span[class*='styles_spellName']").text();
-    const spell_name = $(".ct-sidebar__heading .ct-spell-name,.ct-sidebar__heading .ddbc-spell-name, .ct-sidebar__heading span[class*='styles_spellName']")[0].firstChild.textContent;
-    const description = descriptionToString(`.ct-spell-pane .ct-spell-detail__description, .ct-spell-pane div[class*='styles_description']`);
-    const damage_modifiers = $(".ct-spell-pane .ct-spell-caster__modifiers--damages .ct-spell-caster__modifier--damage");
-    const healing_modifiers = $(".ct-spell-pane .ct-spell-caster__modifiers--healing .ct-spell-caster__modifier--hp");
-    const temp_hp_modifiers = $(".ct-spell-pane .ct-spell-caster__modifiers--healing .ct-spell-caster__modifier--temp");
-    let castas = $(".ct-spell-caster__casting-level-current").text();
-    const level = $(".ct-spell-pane .ct-spell-detail__level-school-item").toArray().map((i) => i.textContent).join(" ");
+    const spell_source = spellData?.identity.source ?? (typeof wb20SpellSource === 'function' ? wb20SpellSource(document.querySelector('.ct-spell-pane')) :
+        ($(".ct-sidebar__header-parent").text() || $(".ct-sidebar__header > div").first().text()));
+    const paneName = spellData ? null : $(".ct-sidebar__heading .ct-spell-name,.ct-sidebar__heading .ddbc-spell-name, .ct-sidebar__heading span[class*='styles_spellName']");
+    const spell_name = spellData?.identity.name ?? paneName[0]?.firstChild?.textContent;
+    if (!spell_name) return false;
+    const spell_full_name = spellData?.identity.name ?? paneName.text();
+    const description = spellData?.description ?? descriptionToString(`.ct-spell-pane .ct-spell-detail__description, .ct-spell-pane div[class*='styles_description']`);
+    const amount = modifier => $(modifier).find(".ct-spell-caster__modifier-amount,.ddbc-spell-caster__modifier-amount").text();
+    const damage_modifiers = spellData?.damages ?? $(".ct-spell-pane .ct-spell-caster__modifiers--damages .ct-spell-caster__modifier--damage").toArray()
+        .map(modifier=>({amount:amount(modifier),type:$(modifier).find(".ct-damage-type-icon .ct-tooltip,.ddbc-damage-type-icon .ddbc-tooltip").attr("data-original-title") || ""}));
+    const healing_modifiers = spellData?.healing ?? $(".ct-spell-pane .ct-spell-caster__modifiers--healing .ct-spell-caster__modifier--hp").toArray().map(amount);
+    const temp_hp_modifiers = spellData?.tempHP ?? $(".ct-spell-pane .ct-spell-caster__modifiers--healing .ct-spell-caster__modifier--temp").toArray().map(amount);
+    const rowLevel = spellData?.identity.level;
+    let castas = spellData ? (rowLevel > 0 ? `${rowLevel}${['th','st','nd','rd'][rowLevel] || 'th'} Level` : "") : $(".ct-spell-caster__casting-level-current").text();
+    const level = spellData ? (spellData.school || castas || "Cantrip") : $(".ct-spell-pane .ct-spell-detail__level-school-item").toArray().map((i) => i.textContent).join(" ");
     const waybeyond20_intervention = typeof wb20InterventionProperties === 'function' && wb20InterventionProperties(character,spell_source,properties,level);
     let familiarPaymentUnavailable = false;
     if (nativeCast === null && !force_display && !force_damages_only && !waybeyond20_intervention) {
@@ -10117,9 +10175,9 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
         familiarPaymentUnavailable = nativeCast === false;
     }
     if (attack_context && !await wayBeyond20ConfirmReactiveSpell(attack_context, properties, spell_name, description)) return false;
-    const ritual = $(".ct-spell-pane .ct-spell-name__icon--ritual,.ct-spell-pane .ddbc-spell-name__icon--ritual, .ct-spell-pane .ct-sidebar__header-primary ddbc-ritual-icon").length > 0;
+    const ritual = spellData?.ritual ?? ($(".ct-spell-pane .ct-spell-name__icon--ritual,.ct-spell-pane .ddbc-spell-name__icon--ritual, .ct-spell-pane .ct-sidebar__header-primary ddbc-ritual-icon").length > 0);
     const waybeyond20_ritual_mode = attack_context ? "normal" : await wayBeyond20ChooseRitualMode({ ritual, forceDisplay: force_display, preparedFamiliar: typeof wb20FamiliarPrepared === 'function' && wb20FamiliarPrepared(spell_name) });
-    if (waybeyond20_ritual_mode === null) return;
+    if (waybeyond20_ritual_mode === null || !current()) return false;
     if (waybeyond20_ritual_mode === "display") force_display = true;
     if (familiarPaymentUnavailable && waybeyond20_ritual_mode === "normal" && !key_modifiers.display_attack && typeof wb20FamiliarFreeControl === 'function' && wb20FamiliarFreeControl(spell_name)) {
         const owner=character;
@@ -10131,9 +10189,9 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
         alertify.warning('Find Familiar: check the counter after this cast; no automatic payment will be made.');
     }
 
-    if (waybeyond20_ritual_mode === "normal" && typeof wb20FamiliarFreeControl === 'function' && wb20FamiliarFreeControl(spell_name))
+    if (!spellData && waybeyond20_ritual_mode === "normal" && typeof wb20FamiliarFreeControl === 'function' && wb20FamiliarFreeControl(spell_name))
         wb20FamiliarWaiveMaterial(properties);
-    let concentration = $(".ct-spell-pane .ct-spell-name__icon--concentration,.ct-spell-pane .ddbc-spell-name__icon--concentration, .ct-spell-pane .ct-sidebar__header-primary ddbc-concentration-icon").length > 0;
+    let concentration = false;
     let duration = properties["Duration"] || "";
     if (duration.includes("Concentration")) {
         duration = duration.replace("Concentration, ", "");
@@ -10144,7 +10202,8 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
 
     const waybeyond20_missiles = typeof wb20MissilePrepare === 'function' ? await wb20MissilePrepare({
         name:spell_name,source:spell_source,level:selectedSpellSlot || wayBeyond20SpellCastLevel(level,castas),nativeCast,
-        description,display:force_display || key_modifiers.display_attack,damageOnly:force_damages_only
+        description,display:force_display || key_modifiers.display_attack,damageOnly:force_damages_only,
+        listCast:spellData?.missileCast
     }) : undefined;
     if (waybeyond20_missiles === null) return false;
     if (waybeyond20_missiles) {
@@ -10166,16 +10225,16 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
     });
     
     // Find the icon with the AoE effect (<i class="i-aoe-sphere">) and convert it to a word
-    const range_shape = $(".ct-spell-pane .ct-spell-detail__properties .ct-spell-detail__range-shape .ddbc-aoe-type-icon");
-    const aoe_class = (range_shape.attr("class") || "").split(" ").find(c => c.startsWith("ddbc-aoe-type-icon--"));
+    const aoe_class = spellData ? spellData.aoe : ($(".ct-spell-pane .ct-spell-detail__properties .ct-spell-detail__range-shape .ddbc-aoe-type-icon").attr("class") || "")
+        .split(" ").find(c => c.startsWith("ddbc-aoe-type-icon--"));
     // Remove class prefix and capitalize first letter
     const aoe_shape = aoe_class ? aoe_class.replace(/^ddbc-aoe-type-icon--(.)/, (_, g) => g.toUpperCase()) : undefined;
 
     let to_hit = properties["To Hit"] !== undefined && properties["To Hit"] !== "--" ? properties["To Hit"] : null;
 
-    if (to_hit === null)
+    if (!spellData && to_hit === null)
         to_hit = findToHit(spell_full_name, ".ct-combat-attack--spell,.ddbc-combat-attack--spell", ".ct-spell-name,.ddbc-spell-name,span[class*='styles_spellName']", ".ct-combat-attack__tohit,.ddbc-combat-attack__tohit");
-    if (to_hit === null)
+    if (!spellData && to_hit === null)
         to_hit = findToHit(spell_full_name, ".ct-spells-spell,.ddbc-spells-spell", ".ct-spell-name,.ddbc-spell-name,span[class*='styles_spellName']", ".ct-spells-spell__tohit,.ddbc-spells-spell__tohit");
 
     if (key_modifiers["display_attack"]) {
@@ -10194,11 +10253,9 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
         if (waybeyond20_scroll_spellcasting.cancelled) return;
         to_hit = wayBeyond20ApplyScrollSpellcastingToRollInput(to_hit, properties, waybeyond20_scroll_spellcasting.source);
         
-        for (let modifier of damage_modifiers.toArray()) {
-            const dmg = $(modifier).find(".ct-spell-caster__modifier-amount,.ddbc-spell-caster__modifier-amount").text();
-            const dmgtype = $(modifier).find(".ct-damage-type-icon .ct-tooltip,.ddbc-damage-type-icon .ddbc-tooltip").attr("data-original-title") || "";
-            damages.push(dmg);
-            damage_types.push(dmgtype);
+        for (const modifier of damage_modifiers) {
+            damages.push(modifier.amount);
+            damage_types.push(modifier.type);
         }
 
         addCustomDamages(character, damages, damage_types);
@@ -10215,8 +10272,7 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
         }
 
         // We can then add healing types
-        for (let modifier of healing_modifiers.toArray()) {
-            let dmg = $(modifier).find(".ct-spell-caster__modifier-amount").text();
+        for (let dmg of healing_modifiers) {
             if (dmg.startsWith("Regain "))
                 dmg = dmg.slice(7);
             if (dmg.endsWith(" Hit Points"))
@@ -10228,8 +10284,7 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
         }
 
         // We can then add temp healing types
-        for (let modifier of temp_hp_modifiers.toArray()) {
-            let dmg = $(modifier).find(".ct-spell-caster__modifier-amount").text();
+        for (let dmg of temp_hp_modifiers) {
             if (dmg.startsWith("Regain "))
                 dmg = dmg.slice(7);
             if (dmg.endsWith(" Temp Hit Points"))
@@ -10354,7 +10409,8 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
         // Casting Divine Smite directly is the same trigger as the attack follow-up dialog.
         if (!force_display) await wayBeyond20MaybeAddElementalStrike(roll_properties, spell_name);
         await wayBeyond20ApplyOccultistIntrusion(roll_properties, {
-            forceDisplay: force_display, ritualMode: waybeyond20_ritual_mode, level, castas
+            forceDisplay: force_display, ritualMode: waybeyond20_ritual_mode, level, castas,
+            slotAvailable: waybeyond20_missiles?.slotAvailable
         });
         if (!force_display && !force_damages_only && waybeyond20_ritual_mode === "normal" && nativeCast)
             wayBeyond20CommitAfterDispatch(roll_properties, nativeCast);
@@ -10374,6 +10430,7 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
             roll_properties.advantage=RollType.NORMAL;
             roll_properties['critical-damages']=[]; roll_properties['critical-damage-types']=[];
         }
+        if (!current()) return false;
         return typeof wb20SendHealingSpellCast === 'function'
             ? wb20SendHealingSpellCast("spell-attack", damages[0] || "", roll_properties,
                 {forceDisplay: force_display, forceDamagesOnly: force_damages_only, ritualMode: waybeyond20_ritual_mode, level, castas})
@@ -10426,7 +10483,8 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
         }
         if (!await wayBeyond20ConfirmCastingConflicts(spell_name, roll_properties.components, force_display)) return;
         await wayBeyond20ApplyOccultistIntrusion(roll_properties, {
-            forceDisplay: force_display, ritualMode: waybeyond20_ritual_mode, level, castas
+            forceDisplay: force_display, ritualMode: waybeyond20_ritual_mode, level, castas,
+            slotAvailable: waybeyond20_missiles?.slotAvailable
         });
         if (!force_display && !force_damages_only && waybeyond20_ritual_mode === "normal" && nativeCast)
             wayBeyond20CommitAfterDispatch(roll_properties, nativeCast);
@@ -10434,6 +10492,7 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
         if (waybeyond20_intervention) wb20InterventionPacket(roll_properties);
         if (typeof wb20PrepareFamiliarCast === 'function' && !await wb20PrepareFamiliarCast(roll_properties,
             {name:spell_name,description,display:force_display,damageOnly:force_damages_only})) return false;
+        if (!current()) return false;
         return typeof wb20SendHealingSpellCast === 'function'
             ? wb20SendHealingSpellCast("spell-card", 0, roll_properties,
                 {forceDisplay: force_display, forceDamagesOnly: force_damages_only, ritualMode: waybeyond20_ritual_mode, level, castas})
@@ -10551,7 +10610,7 @@ function handleCustomText(paneClass) {
     return customRolls;
 }
 
-async function execute(paneClass, {force_to_hit_only = false, force_damages_only = false, force_versatile = false, spell_group=null, nativeCast=null, force_roll_mode=null, attack_context=null, selectedSpellSlot=null}={}) {
+async function execute(paneClass, {force_to_hit_only = false, force_damages_only = false, force_versatile = false, spell_group=null, nativeCast=null, force_roll_mode=null, attack_context=null, selectedSpellSlot=null, spellData=null}={}) {
     console.log("WayBeyond20: Executing panel : " + paneClass, force_to_hit_only, force_damages_only, force_versatile);
     const rollCustomText = async (customTextList) => {
         for (const customText of customTextList) {
@@ -10562,7 +10621,7 @@ async function execute(paneClass, {force_to_hit_only = false, force_damages_only
         }
      };
      
-    const customTextRolls = handleCustomText(paneClass);
+    const customTextRolls = spellData ? {before:[],replace:[],after:[]} : handleCustomText(paneClass);
     let result = false;
     await rollCustomText(customTextRolls.before);
     if (customTextRolls.replace.length > 0) {
@@ -10583,7 +10642,9 @@ async function execute(paneClass, {force_to_hit_only = false, force_damages_only
             else if (["b20-action-pane", "ct-custom-action-pane", "b20-custom-action-pane"].includes(paneClass))
                 result = await rollAction(paneClass, force_to_hit_only, force_damages_only, force_roll_mode, ...(attack_context ? [attack_context] : []));
             else if (paneClass == "ct-spell-pane")
-                result = await rollSpell(false, force_to_hit_only, force_damages_only, nativeCast, force_roll_mode, ...(selectedSpellSlot ? [attack_context, selectedSpellSlot] : attack_context ? [attack_context] : []));
+                result = await rollSpell(false, force_to_hit_only, force_damages_only, nativeCast, force_roll_mode,
+                    ...(spellData ? [attack_context,selectedSpellSlot,spellData] : selectedSpellSlot ?
+                        [attack_context,selectedSpellSlot] : attack_context ? [attack_context] : []));
             else
                 await displayPanel(paneClass);
         } finally {

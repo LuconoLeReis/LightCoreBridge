@@ -99,10 +99,22 @@ module.exports=async function(page,root,src,fn){
      assert.deepEqual(result,expected,`${action} level ${level}, cancel=${cancel}, failed-send=${fail}`);
      cases++;
  }
+ for(const [name,source] of [['Find Familiar','Bard • Familiar Friend (Charisma)'],['Find Familiar*','Wizard'],['Find Familiar','']]){
+     const result=await page.evaluate(async ([name,source])=>{
+         document.querySelector('.ct-spell-detail').parentElement.classList.add('ct-spell-pane');
+         const row=setupFamiliarList('Cast',1);
+         row.querySelector('.ct-spell-name').textContent=name;
+         row.querySelector('.ct-spells-spell__meta').textContent=source;
+         await wayBeyond20RunNativeSpellCast(row,'cast');
+         return [wayBeyond20SpellSlotState(1).available,wb20Companions().length,directPaneClicks];
+     },[name,source]);
+     assert.deepEqual(result,[3,1,0],name+' / '+source);cases++;
+ }
  await page.addScriptTag({content:read('src/dndbeyond/content-scripts/quick-list.js')});
  const chooser=await page.evaluate(async()=>{
      document.querySelector('.ct-spell-detail').parentElement.classList.add('ct-spell-pane');
-     setupFamiliarList('Cast',1);
+     const row=setupFamiliarList('Cast',1);
+     row.querySelector('.ct-spells-spell__meta').textContent='Bard • Familiar Friend (Charisma)';
      familiarStore['waybeyond20-all-actions']=true;
      const spellsTab={textContent:'Spells'};
      wayBeyond20ActiveCharacterSheetTab=()=>spellsTab;
@@ -118,11 +130,21 @@ module.exports=async function(page,root,src,fn){
      }};
      try{
          const key=wb20QuickIndividualSpells(wb20QuickReadSpells())[0].key;
+         wb20QuickObserveSpells();
+         const pending=!!wb20QuickSession().descriptionTimer;
          await wb20QuickCastIndividual(key);
-         return {headings,slots:wayBeyond20SpellSlotState(1).available,pane:directPaneClicks,hp:wb20Companions()[0]?.hp};
+         return {headings,pending,slots:wayBeyond20SpellSlotState(1).available,pane:directPaneClicks,hp:wb20Companions()[0]?.hp};
      }finally{wb20QuickVisitSpells=originalVisit;}
  });
- assert.deepEqual(chooser,{headings:['Cast Find Familiar'],slots:3,pane:0,hp:9});cases++;
+ assert.deepEqual(chooser,{headings:['Cast Find Familiar'],pending:false,slots:3,pane:0,hp:9});cases++;
+ const rules = await page.evaluate(async()=>{
+     const row=setupFamiliarList('Cast',1), identity=wayBeyond20NativeSpellIdentity(row);
+     const text='You gain the service of a familiar. Choose an Owl or another Beast with a Challenge Rating of 0. It is a Celestial, Fey, or Fiend (your choice) instead of a Beast. As a Magic action, temporarily dismiss it. You can also dismiss it forever. One Familiar Only.';
+     await wb20CastFamiliarFromList(identity,'cast',text);
+     const familiar=wb20Companions()[0];
+     return [familiar.rules.text===text,familiar.rules.types,familiar.rules.beastCR0,wb20FamiliarDismissalControls(familiar).forever];
+ });
+ assert.deepEqual(rules,[true,['Celestial','Fey','Fiend'],true,'Dismiss permanently']);cases++;
  for(const [mode,expected] of [['ritual',[4,1,1,0]],['display',[4,0,1,0]],['empty',[0,0,0,0]]]){
      const result=await page.evaluate(async(mode)=>{
          document.querySelector('.ct-spell-detail').parentElement.classList.add('ct-spell-pane');
@@ -137,5 +159,16 @@ module.exports=async function(page,root,src,fn){
      assert.deepEqual(result,expected,mode);
      cases++;
  }
+ await page.addScriptTag({content:fn(src,'wayBeyond20ReadSpellRow')});
+ const plain = await page.evaluate(async()=>{
+     document.querySelector('.ct-spell-detail').parentElement.classList.add('ct-spell-pane');
+     const row=setupFamiliarList('Cast',1);
+     row.querySelector('.ct-spell-name').textContent='Test Ray';
+     row.querySelector('.ct-spells-spell__meta').textContent='Wizard';
+     row.insertAdjacentHTML('beforeend','<div class="ct-spells-spell__attacking">+7</div><div class="ct-spells-spell__activation">1 Action</div><div class="ct-spells-spell__damage"><div class="ddbc-damage"><span class="ddbc-damage__value">1d8</span><i class="ddbc-damage-type-icon" aria-label="Cold damage"></i></div></div>');
+     const accepted=await wayBeyond20RunNativeSpellCast(row,'cast');
+     return [accepted,freePaid,packets[0]?.type,packets[0]?.name,directPaneClicks,hpCount];
+ });
+ assert.deepEqual(plain,[true,1,'spell-attack','Test Ray',0,0]);cases++;
  console.log('PASS familiar cast composition: '+cases+' cases; actual execute/rollSpell/resource transaction, free use, slot, ritual, cancel and display.');
 };

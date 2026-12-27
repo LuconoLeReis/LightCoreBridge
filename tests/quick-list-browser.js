@@ -30,7 +30,11 @@ function fn(name) {
             function wayBeyond20SpellRowLevel(row){return Number(row.dataset.level);}
             function wayBeyond20AttachTurnResource(args,cost){args.cost=cost;}
             async function sendRollWithCharacter(type,formula,args){if(fail)return false;rolls.push({type,formula,...args});return true;}
-            async function wayBeyond20RunNativeSpellCast(row,action){casts.push({name:wayBeyond20NativeSpellIdentity(row).name,action});}
+            async function wayBeyond20RunNativeSpellCast(row,action,options){
+                if(options?.unpaid) {await execute('ct-spell-pane',{nativeCast:options.unpaid});return true;}
+                const name=wayBeyond20NativeSpellIdentity(row).name;
+                casts.push({name,action:action || 'cantrip'});return true;
+            }
             var alertify={warning:m=>warnings.push(m)};
             var dndbeyondDiceRoller={_prompter:{prompt:(title,html,yes,no)=>new Promise(resolve=>{
                 const host=document.querySelector("#prompt");host.innerHTML="<h2>"+title+"</h2>"+html;
@@ -234,42 +238,22 @@ function fn(name) {
             window.autoVisits=0;document.querySelectorAll('[role=radio]')[1].addEventListener('click',()=>autoVisits++);
             wb20QuickDiscover();
         });
-        await page.waitForFunction(()=>Object.keys(wb20QuickSettings().descriptions||{}).length===3&&!wb20QuickSession().pending).catch(async error=>{
-            console.error(await page.evaluate(()=>({settings:wb20QuickSettings(),session:wb20QuickSession(),attempts:[...wb20QuickSession().descriptionAttempts||[]],tab:wayBeyond20ActiveCharacterSheetTab()?.textContent,visits:autoVisits})));throw error;
-        });
+        await page.waitForFunction(()=>wb20QuickSession().scanned&&!wb20QuickSession().pending);
         await page.waitForFunction(()=>wayBeyond20ActiveCharacterSheetTab().textContent==='Actions');
-        assert.equal(await page.evaluate(()=>autoVisits),2,'Cold discovery plus one batch for all remembered visible spells');
-        assert.equal(await page.evaluate(()=>casts.length),beforeCasts,'Automatic descriptions never cast');
-        assert.equal(await page.evaluate(()=>wb20QuickMissingDescriptions().length),0);
-        assert.equal(await page.evaluate(()=>Object.keys(wb20QuickSettings().descriptions).some(k=>k.includes('Odd Homebrew'))),false,'Hidden category selections are not loaded unnecessarily');
-        await page.evaluate(()=>{wb20QuickSessions.delete(character);wb20QuickDiscover();});
-        await page.waitForFunction(()=>autoVisits===3&&wb20QuickSession().scanned&&!wb20QuickSession().pending);
-        await page.waitForFunction(()=>wayBeyond20ActiveCharacterSheetTab().textContent==='Actions');
-        assert.equal(await page.evaluate(()=>wb20QuickMissingDescriptions().length),0,'Reload uses cached descriptions');
-        const blocked = await page.evaluate(()=>{
-            saved['waybeyond20-quick-list']=JSON.stringify({...wb20QuickSettings(),descriptions:{}});
-            wb20QuickSession().managing=true;wayBeyond20RefreshCombinedActions();
-            return !!wb20QuickSession().descriptionTimer;
+        assert.equal(await page.evaluate(()=>autoVisits),1,'Cold discovery reads the list once');
+        assert.equal(await page.evaluate(()=>casts.length),beforeCasts,'Discovery never casts');
+        assert.deepEqual(await page.evaluate(()=>Object.keys(wb20QuickSettings().descriptions||{})),[]);
+        const explicit=await page.evaluate(async()=>{
+            const choice=wb20QuickSession().spells.find(spell=>spell.name==='Swift Mend');
+            await wb20QuickLoadDescription(choice.key);
+            return wb20QuickSettings().descriptions?.[choice.key];
         });
-        assert.equal(blocked,false,'An open manager defers automatic loading');
-        await page.evaluate(()=>{wb20QuickSession().managing=false;wayBeyond20RefreshCombinedActions();});
-        await page.waitForFunction(()=>Object.keys(wb20QuickSettings().descriptions||{}).length===3&&!wb20QuickSession().pending);
-        await page.waitForFunction(()=>wayBeyond20ActiveCharacterSheetTab().textContent==='Actions');
-        await page.evaluate(()=>{
-            saved['waybeyond20-quick-list']=JSON.stringify({...wb20QuickSettings(),descriptions:{}});
-            wb20QuickSession().descriptionAttempts.clear();
-            window.realVisit=wb20QuickVisitSpells;window.failedLookups=0;
-            wb20QuickVisitSpells=async()=>{failedLookups++;throw new Error('Modeled description failure');};
-            wayBeyond20RefreshCombinedActions();
-        });
-        await page.waitForFunction(()=>failedLookups===1&&!wb20QuickSession().pending);
-        assert.equal(await page.evaluate(()=>wb20QuickMissingDescriptions().length),0,'Failed automatic batch is bounded, not an endless retry');
-        await page.evaluate(()=>{wb20QuickVisitSpells=realVisit;});
+        assert.match(explicit,/Native rules for Swift Mend/,'Explicit reading still loads the chosen description');
         const passiveBefore=await page.evaluate(()=>{
             history.replaceState(null,'','?wb20-passive-startup=1');
             wb20QuickSessions.delete(character);
             const visits=autoVisits;
-            wb20QuickDiscover();wb20QuickScheduleDescriptions();
+            wb20QuickDiscover();
             return visits;
         });
         await page.waitForTimeout(650);
@@ -284,6 +268,6 @@ function fn(name) {
         assert.equal(await page.evaluate(()=>wb20QuickAutomaticDiscoveryAllowed()),true,
             'Normal startup retains existing discovery behavior');
         if(process.env.WB20_TEST_ALL_ACTIONS==='1') await require('./all-actions-cases')(page,root);
-        console.log("PASS universal quick list, including automatic remembered-description batching, cache reuse, manager deferral and bounded failure; no casting");
+        console.log("PASS universal quick list: discovery never opens details; explicit description reading and unavailable row guards");
     } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

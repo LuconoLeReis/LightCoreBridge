@@ -46,11 +46,13 @@ class FVTTDisplayer {
                 const roll = $(event.currentTarget).find(".beyond20-roll-formula").text();
                 roll_renderer.rollDice(request, title, roll);
             });
+            let consumed = false;
             html.find(".beyond20-button-roll-damages").on('click', (event) => {
-                request.rollAttack = false;
-                request.rollDamage = true;
-                request.rollCritical = attack_rolls.some(r => !r.discarded && r["critical-success"])
-                roll_renderer.handleRollRequest(request)
+                event.preventDefault();
+                if (consumed) return;
+                consumed = true;
+                roll_renderer.handleRollRequest({...request,rollAttack:false,rollDamage:true,
+                    rollCritical:attack_rolls.some(r => !r.discarded && r["critical-success"])});
             });
         });
         const rollId = typeof lcSyncVttPublicId === "function" ? lcSyncVttPublicId(request, whisper) : null;

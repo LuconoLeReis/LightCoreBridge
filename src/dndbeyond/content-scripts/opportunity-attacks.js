@@ -232,22 +232,11 @@ async function wayBeyond20ChooseReactiveSpell(context, preferred = null) {
         context.activation.kind = "spell";
         await new Promise(resolve => setTimeout(resolve, 0));
         if (!wayBeyond20AttackContextCurrent(context) || !entry.row.isConnected) return false;
-        resetHijackQuickRollState();
-        entry.identity.label.click();
-        for (let attempt = 0; attempt < 25 && wayBeyond20AttackContextCurrent(context); attempt++) {
-            if (wayBeyond20NativeSpellPaneMatches(entry.identity)) {
-                const result=await execute("ct-spell-pane", {
-                    attack_context: context,
-                    force_roll_mode: context.mode,
-                    nativeCast: wayBeyond20CommitNativeSpellCast(character, entry.identity, entry.button.textContent.trim().toLowerCase())
-                });
-                if(result===true && context.activation.owner===character)wayBeyond20SaveOpportunityEntry({kind:'spell',name:entry.identity.name,spell:entry.identity});
-                return result;
-            }
-            await new Promise(resolve => setTimeout(resolve, 75));
-        }
-        alertify.warning("The selected spell pane did not finish opening. Nothing was spent.");
-        return false;
+        const result = await wayBeyond20RunNativeSpellCast(entry.row,entry.button.textContent.trim().toLowerCase(),
+            {attack_context:context,force_roll_mode:context.mode});
+        if (result === true && context.activation.owner === character)
+            wayBeyond20SaveOpportunityEntry({kind:'spell',name:entry.identity.name,spell:entry.identity});
+        return result;
     } finally {
         if (context.activation.owner === character) wayBeyond20RestoreCharacterSheetTab(previousTab);
     }

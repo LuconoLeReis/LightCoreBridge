@@ -120,6 +120,14 @@ function wb20QuickRememberOpenDescription() {
     const properties=typeof propertyListToDict==='function'?propertyListToDict($(pane).find('.ct-spell-detail [role=list] > div')):{};
     const components=properties['Components'];
     if(components && settings.components?.[spell.key]!==components)patch.components={...settings.components,[spell.key]:components};
+    const details = {
+        properties: {"Casting Time":properties["Casting Time"], Duration:properties.Duration},
+        school: Array.from(pane.querySelectorAll(".ct-spell-detail__level-school-item"), node=>node.textContent.trim()).join(" "),
+        aoe: Array.from(pane.querySelector(".ct-spell-detail__range-shape .ddbc-aoe-type-icon")?.classList || [])
+            .find(name=>name.startsWith("ddbc-aoe-type-icon--"))
+    };
+    if(JSON.stringify(settings.details?.[spell.key])!==JSON.stringify(details))
+        patch.details={...settings.details,[spell.key]:details};
     if(JSON.stringify(settings.icons?.[spell.key])!==JSON.stringify(art))patch.icons={...settings.icons,[spell.key]:art};
     if(Object.keys(patch).length)wb20QuickSave(patch);
 }
@@ -137,10 +145,7 @@ function wb20QuickRenderSpellIcon(button,spell,settings) {
 
 function wb20QuickDescriptionText(spell) {
     const description = wb20QuickSettings().descriptions?.[spell.key];
-    return description ? `${spell.name}\n\n${description}` :
-        `${spell.name}\n\n${wb20QuickSession().descriptionAttempts?.has(spell.key) && !wb20QuickSession().loadingDescription
-            ? "Description unavailable from the current sheet. Opening its native details can refresh it."
-            : "Description will load automatically when the sheet is free. No spell will be cast."}`;
+    return description ? `${spell.name}\n\n${description}` : `${spell.name}\n\nOpen spell details to read its description.`;
 }
 
 function wb20QuickCanLoadDescriptions() {
@@ -151,31 +156,9 @@ function wb20QuickCanLoadDescriptions() {
         wayBeyond20ActiveCharacterSheetTab()?.textContent.trim().toLowerCase() === "actions";
 }
 
-function wb20QuickMissingDescriptions() {
-    const settings = wb20QuickSettings(), session = wb20QuickSession();
-    return [...new Set(wb20QuickGroups().filter(group => !wb20QuickIsHidden(group, settings))
-        .flatMap(group => group.spells.filter(spell => spell.key === (group.individual ? group.spells[0]?.key : settings.selected?.[group.key]))
-            .map(spell => spell.key)))].filter(key => (!settings.descriptions?.[key] || settings.icons?.[key]===undefined) &&
-                !session.descriptionAttempts?.has(key));
-}
-
 function wb20QuickAutomaticDiscoveryAllowed() {
     // Explicit per-tab diagnostic only. No saved setting or change to manual casting.
     return new URLSearchParams(window.location.search).get("wb20-passive-startup") !== "1";
-}
-
-function wb20QuickScheduleDescriptions() {
-    if (!wb20QuickAutomaticDiscoveryAllowed()) return;
-    const owner = character, session = wb20QuickSession();
-    if (!session.scanned || session.descriptionTimer || !wb20QuickMissingDescriptions().length ||
-        !wb20QuickCanLoadDescriptions()) return;
-    // One bounded batch, not a recurring poll or one tab round-trip per spell.
-    session.descriptionTimer = setTimeout(async () => {
-        session.descriptionTimer = null;
-        if (owner !== character || !wb20QuickCanLoadDescriptions()) return;
-        const keys = wb20QuickMissingDescriptions();
-        if (keys.length) await wb20QuickLoadDescription(keys);
-    }, 350);
 }
 
 async function wb20QuickLoadDescription(key) {
@@ -328,18 +311,6 @@ async function wb20QuickCastIndividual(key) {
     const current=()=>owner===character && wb20QuickAllActionsEnabled() &&
         (turn===null || turn===wayBeyond20AttackActivationTurnKey());
     if (session.pending || wayBeyond20NativeCastPending) return;
-    // Open the exact spell pane and run its normal roll, without a native Cast/Use click.
-    const openAndCast=async(spell,options)=>{
-        const identity=wayBeyond20NativeSpellIdentity(spell.row);
-        if (options && document.querySelector('.ct-spell-pane') && !wayBeyond20NativeSpellPaneMatches(identity))
-            document.querySelector('.ddbc-character-tidbits__menu-callout')?.click();
-        identity.label.click();
-        for(let n=0;n<20 && current();n++) {
-            if(wayBeyond20NativeSpellPaneMatches(identity)) {await execute('ct-spell-pane',...(options?[options]:[]));return true;}
-            await new Promise(resolve=>setTimeout(resolve,75));
-        }
-        alertify.warning("The spell's native details did not open. Nothing was cast.");return false;
-    };
     session.pending=true; wayBeyond20NativeCastPending=true;
     try {
         const group = wb20QuickIndividualSpells(session.spells).find(item => item.key === key);
@@ -382,7 +353,7 @@ async function wb20QuickCastIndividual(key) {
             let spell=locate();
             if (!spell) return false;
             const button=spell.row.querySelector('.ct-spells-spell__action button,.ddbc-spells-spell__action button');
-            if (typeof wb20IsFamiliarFriendCast === 'function' && wb20IsFamiliarFriendCast(spell) &&
+            if (typeof wb20IsFindFamiliarCast === 'function' && wb20IsFindFamiliarCast(spell,wb20QuickSettings(owner).descriptions?.[spell.key]) &&
                 /(?:cast|use)$/i.test(spell.action.trim())) {
                 return wayBeyond20RunNativeSpellCast(spell.row,spell.action.trim().toLowerCase());
             }
@@ -403,7 +374,7 @@ async function wb20QuickCastIndividual(key) {
                 spell=locate();
                 if (!spell) return false;
                 if (typeof resetHijackQuickRollState==='function') resetHijackQuickRollState();
-                return openAndCast(spell,{nativeCast:()=>{
+                return wayBeyond20RunNativeSpellCast(spell.row,spell.action.trim().toLowerCase(),{unpaid:()=>{
                     if(owner===character)alertify.warning(`${group.name} was sent. No slot or use was deducted; check your resources manually.`);
                 }});
             }
@@ -412,7 +383,7 @@ async function wb20QuickCastIndividual(key) {
                 await wayBeyond20RunNativeSpellCast(spell.row,button.textContent.trim().toLowerCase());
                 return true;
             }
-            if (spell.level===0) return openAndCast(spell);
+            if (spell.level===0) return wayBeyond20RunNativeSpellCast(spell.row,'');
             alertify.warning("The spell's native casting control is unavailable. Nothing was cast.");return false;
         });
     } finally {
@@ -474,17 +445,7 @@ async function wb20QuickCast(key) {
                 await wayBeyond20RunNativeSpellCast(spell.row, action);
                 return true;
             }
-            if (spell.level === 0) {
-                const identity = wayBeyond20NativeSpellIdentity(spell.row);
-                identity.label.click();
-                for (let n = 0; n < 20 && owner === character; n++) {
-                    if (wayBeyond20NativeSpellPaneMatches(identity)) {
-                        await execute("ct-spell-pane");
-                        return true;
-                    }
-                    await new Promise(resolve => setTimeout(resolve, 75));
-                }
-            }
+            if (spell.level === 0) return wayBeyond20RunNativeSpellCast(spell.row,'');
             return false;
         });
         if (!result && owner === character)
@@ -693,8 +654,6 @@ function wb20QuickRows(root) {
                     event.stopPropagation();
                     if (row._wb20Owner !== character) return;
                     wb20QuickSave({selected: {...wb20QuickSettings().selected, [definition.key]: select.value}});
-                    if (select.value) wb20QuickLoadDescription(select.value).catch(error =>
-                        console.warn("WayBeyond20: spell description unavailable", error));
                 });
             }
             const options = [["", "Select a spell"], ...definition.spells.map(spell =>
@@ -745,7 +704,6 @@ function wb20QuickRows(root) {
             group: definition.cost === "special" || definition.cost === "extended" ? "action" : definition.cost});
     }
     for (const row of root.querySelectorAll(":scope > .wb20-quick-row")) if (!retained.has(row)) row.remove();
-    wb20QuickScheduleDescriptions();
     return entries;
 }
 

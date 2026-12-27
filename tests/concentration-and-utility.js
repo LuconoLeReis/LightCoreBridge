@@ -87,6 +87,12 @@ vm.createContext(ctx);
     assert.match(fn(content,"wayBeyond20InstallNativeSpellCasting"),/wayBeyond20NativeCastReplays\.has\(button\)/);
     assert.match(fn(content,"wayBeyond20InstallNativeSpellCasting"),/if \(wayBeyond20NativeCastPending\) return/);
 }
+for (const name of ["wayBeyond20NormalizeTalentText", "wayBeyond20TalentTextLower",
+    "wayBeyond20WordToNumber", "wayBeyond20ParseTalentActivation"])
+    vm.runInContext(fn(content, name), ctx);
+assert.equal(ctx.wayBeyond20ParseTalentActivation("1 Action", "Later, use a Bonus Action").type, "action");
+assert.equal(ctx.wayBeyond20ParseTalentActivation("1 Minute", "You can use your action during the effect").type, "minutes");
+assert.equal(ctx.wayBeyond20ParseTalentActivation("", "When hit, use your reaction.").type, "reaction");
 vm.runInContext(read("src/dndbeyond/content-scripts/concentration.js"), ctx);
 const defenses = { resistance: ["Fire"], immunity: ["Poison"], vulnerability: ["Cold"] };
 const damage = (amount, type = "Unmodified") => ctx.wayBeyond20ConcentrationDamage([{amount, type}], defenses);

@@ -800,11 +800,13 @@ async function hookRollDamages(rollDamages, request) {
     }
     if (a) {
         a.attr("href", "!");
-        a.click(ev => {
-            originalRequest.rollAttack = false;
-            originalRequest.rollDamage = true;
-            originalRequest.rollCritical = request.attack_rolls.some(r => !r.discarded && r["critical-success"])
-            roll_renderer.handleRollRequest(originalRequest);
+        let consumed = false;
+        a.click(event => {
+            event.preventDefault();
+            if (consumed) return;
+            consumed = true;
+            roll_renderer.handleRollRequest({...originalRequest,rollAttack:false,rollDamage:true,
+                rollCritical:request.attack_rolls.some(r => !r.discarded && r["critical-success"])});
         });
     }
 }

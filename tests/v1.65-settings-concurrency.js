@@ -55,7 +55,8 @@ const SETTINGS_FUNCTIONS = ["getStorage", "storageGet", "storageSet", "getDefaul
 const CONTENT_FUNCTIONS = ["wayBeyond20GetTrackedSpellEffects", "wayBeyond20GetConcentrationEffect", "wayBeyond20ParseInteger",
     "wayBeyond20GetTurnTrackerState", "wayBeyond20TurnTrackerStateEquals", "wayBeyond20SetTurnTrackerState",
     "wayBeyond20NormalizeTurnTrackerState", "wayBeyond20HasActiveCombatState", "wayBeyond20SpendTurnResource",
-    "wayBeyond20EffectKey", "wayBeyond20RemoveTrackedEffect", "wayBeyond20AddSpellEffectToSettings"];
+    "wayBeyond20EffectKey", "wayBeyond20RemoveTrackedEffect", "wayBeyond20AddSpellEffectToSettings",
+    "wayBeyond20IsTrackedHide", "wayBeyond20UniqueHideEffects"];
 const OPTIONAL_CONTENT_FUNCTIONS = ["wayBeyond20CreateSpellEffectPlan", "wayBeyond20CommitRollSettings", "wayBeyond20CommitSpellRollSettings"];
 
 const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
@@ -313,6 +314,39 @@ section("8. The sheet passes the broadcast origin to updateSettings", async () =
     assert.match(topLevelFunction(characterSource, "handleMessage"),
         /character\.updateSettings\(request\.settings, request\.origin\)/);
     assert.match(classMethod(baseCharacterSource, "mergeCharacterSettings"), /"origin": wayBeyond20SettingsOrigin\(\)/);
+});
+
+section("9. Repeated Hide has one persisted effect; removal clears older copies too", async () => {
+    const ctx = createSandbox();
+    await loadSheet(ctx);
+    await run(ctx, `(async () => {
+        const condition = {name:"Stealth", source:"Hide Action", conditions:["Invisible"]};
+        const effects = [
+            {...condition, id:"first", hideDc:17},
+            {id:"buff-a",name:"Bless"},
+            {...condition, id:"second", hideDc:21},
+            {id:"buff-b",name:"Bless"}
+        ];
+        await character.mergeCharacterSettings({"waybeyond20-active-effects":effects});
+    })()`);
+    const ids = () => Array.from(run(ctx, 'wayBeyond20GetTrackedSpellEffects().map(effect => effect.id)'));
+    assert.deepEqual(ids(), ["buff-a", "second", "buff-b"]);
+    await run(ctx, `(async () => {
+        const patch = {};
+        wayBeyond20AddSpellEffectToSettings(character, patch,
+            {id:"third",name:"Stealth",source:"Hide Action",conditions:["Invisible"],hideDc:24});
+        await character.mergeCharacterSettings(patch);
+    })()`);
+    assert.deepEqual(stored(ctx)["waybeyond20-active-effects"].map(effect => effect.id), ["buff-a", "buff-b", "third"]);
+    await run(ctx, `(async () => {
+        const effects = wayBeyond20GetTrackedSpellEffects();
+        await character.mergeCharacterSettings({"waybeyond20-active-effects":[
+            {...effects[2],id:"older"}, ...effects
+        ]});
+        wayBeyond20RemoveTrackedEffect("third");
+    })()`);
+    await wait(100);
+    assert.deepEqual(stored(ctx)["waybeyond20-active-effects"].map(effect => effect.id), ["buff-a", "buff-b"]);
 });
 
 (async () => {
