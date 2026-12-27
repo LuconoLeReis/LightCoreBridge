@@ -25,8 +25,10 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
    function open(record){const sidebar=document.querySelector('#sidebar');
      if(collapseNext){
        collapseNext=false;
-       sidebar.innerHTML='<div role="dialog" aria-label="Information Sidebar"><button aria-label="Show sidebar">Show sidebar</button></div>';
-       sidebar.querySelector('button').onclick=()=>open(record);
+       setTimeout(()=>{
+         sidebar.innerHTML='<div role="dialog" aria-label="Information Sidebar"><button aria-label="Show sidebar">Show sidebar</button></div>';
+         sidebar.querySelector('button').onclick=()=>open(record);
+       },150);
        return;
      }
      sidebar.innerHTML='<div role="dialog" aria-label="Information Sidebar"><button aria-label="Hide sidebar">Hide sidebar</button><div class="native-creature-card"><h1 class="ct-sidebar__heading"></h1><span id="customize">Customize</span><div id="editor"></div><div class="ddbc-collapsible__heading" id="hp">Hit Points</div><div id="hp-editor"></div><p>Flyby. Familiar cannot attack.</p><img alt="Owl"></div></div>';

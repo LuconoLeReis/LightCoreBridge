@@ -146,8 +146,8 @@ async function wb20SpendMissileItemCharges(owner, source, amount, expectedRemain
     };
     const readRow = () => {
         const matches = Array.from(document.querySelectorAll('.ct-inventory-item,.ddbc-inventory-item'))
-            .filter(row => row.querySelector('[class*="styles_itemName"],.ct-inventory-item__name,.ddbc-inventory-item__name')
-                ?.textContent.replace(/\*$/, "").trim() === source);
+            .filter(row => [...row.querySelectorAll('[class*="styles_itemName"],.ct-inventory-item__name,.ddbc-inventory-item__name')]
+                .some(label => label.textContent.trim().replace(/\*$/, "").trim() === source));
         if (matches.length !== 1) return null;
         const row = matches[0];
         const counts = row.textContent.match(/(\d+)\s*\/\s*(\d+)\s+Charges\b/i);
@@ -182,7 +182,14 @@ async function wb20SpendMissileItemCharges(owner, source, amount, expectedRemain
         if (!readPane()) {
             initial.row.click();
             openedPane = true;
-            wayBeyond20ShowNativeSheetSidebar();
+            let revealed = false;
+            const itemPane = await waitFor(() => {
+                const pane = readPane();
+                if (pane) return pane;
+                if (!revealed) revealed = wayBeyond20ShowNativeSheetSidebar();
+                return null;
+            });
+            if (!itemPane) return result();
         }
         const state = () => {
             const row = readRow(), pips = readPips();

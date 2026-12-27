@@ -194,7 +194,7 @@ module.exports=async(page,root,src,fn)=>{
   window.nativeWandPipClicks=0;
   window.suppressWandUpdate=false;
   function renderInventory(){
-    surface.innerHTML='<div class="ct-inventory-item"><span class="styles_itemName__fixture">Test item</span><span class="charge-summary"></span></div>';
+    surface.innerHTML='<div class="ct-inventory-item"><span class="styles_itemNameContainer__fixture"><span class="styles_itemName__fixture">Test item</span><span>Wand</span></span><span class="charge-summary"></span></div>';
     surface.querySelector('.charge-summary').textContent=wandCharges+'/7 Charges';
     surface.querySelector('.ct-inventory-item').onclick=()=>{
       vault.innerHTML='<aside role="dialog" aria-label="Information Sidebar"><button aria-label="Show sidebar">Show sidebar</button></aside>';

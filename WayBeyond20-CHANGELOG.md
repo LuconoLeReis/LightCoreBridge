@@ -1,3 +1,7 @@
+# LightCore Bridge 1.73.161 / 2.20.293
+
+Match the wand by its separate inventory name and wait for the native Show sidebar button when D&D Beyond collapses a selected card asynchronously.
+
 # LightCore Bridge 1.73.160 / 2.20.292
 
 Open the native sheet sidebar if D&D Beyond has collapsed it after the wand or familiar selection. Verify the named item or familiar before editing its fields.

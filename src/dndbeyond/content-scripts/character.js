@@ -8165,7 +8165,9 @@ function wayBeyond20ActiveCharacterSheetTab() {
 function wayBeyond20ShowNativeSheetSidebar() {
     const buttons = [...document.querySelectorAll('[role="dialog"][aria-label="Information Sidebar"] button[aria-label="Show sidebar"]')]
         .filter(button=>!button.disabled && button.getClientRects().length > 0);
-    if (buttons.length === 1) buttons[0].click();
+    if (buttons.length !== 1) return false;
+    buttons[0].click();
+    return true;
 }
 
 function wayBeyond20RestoreCharacterSheetTab(tab) {

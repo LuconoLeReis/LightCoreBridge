@@ -52,8 +52,14 @@ async function wb20FamiliarNativeOpen(row,current) {
     if(existing)return existing;
     if(!label?.isConnected || !expectedName || !current())throw Error('The selected native familiar is unavailable.');
     (label.querySelector('.ddbc-extra-name') || label).click();
-    wayBeyond20ShowNativeSheetSidebar();
-    return wb20FamiliarNativeWait(()=>wb20FamiliarNativePane(expectedName),current,8000,'opening the selected familiar');
+    let revealed=false;
+    return wb20FamiliarNativeWait(()=>{
+        const pane=wb20FamiliarNativePane(expectedName);
+        if(pane)return pane;
+        // DDB can render its collapsed shell after handling the row click.
+        if(!revealed)revealed=wayBeyond20ShowNativeSheetSidebar();
+        return null;
+    },current,8000,'opening the selected familiar');
 }
 
 async function wb20FamiliarNativeCustomize(pane,current) {
