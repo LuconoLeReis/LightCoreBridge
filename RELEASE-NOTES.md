@@ -1,3 +1,10 @@
+# LightCore Bridge 1.73.158 / 2.20.290
+
+- Keep combat associated with its owning Roll20 game or Foundry world, even when another tabletop tab also reports initiative.
+- Treat Roll20 custom tracker entries as turns without mistaking a label for the player character.
+- React to individual Roll20 tracker changes and retain polling as a fallback.
+- The existing single-backup rule still governs rewinds. A rewind into an already-spent turn does not refresh it.
+
 # LightCore Bridge 1.73.157 / 2.20.289
 
 - Keep one active Hide effect, including when a sheet has older duplicate Stealth entries.
