@@ -181,8 +181,56 @@ module.exports=async(page,root,src,fn)=>{
  await page.evaluate(()=>{cleanupMissiles();var label=document.querySelector('.ct-sidebar__heading .ct-spell-name');label.className='styles_spellName__fixture';label.innerHTML='Starlight Signals<span data-tooltip-content="Spell is Customized">*</span>';document.querySelector('.ct-spell-detail__description').textContent='You create three glowing darts of magical force. Each dart strikes a creature of your choice that you can see within range. A dart deals 1d4 + 1 Force damage to its target. The darts all strike simultaneously, and you can direct them to hit one creature or several. The spell creates one more dart for each spell slot level above 1.';window.missileCast=execute('ct-spell-pane');});
  await page.locator('.wb20-missile-form').waitFor();await finish();assert.deepEqual(await page.evaluate(()=>[missilePackets[0].name,missilePackets[0].damages,wayBeyond20SpellSlotState(1).available]),['Starlight Signals',['3d4+3'],3]);cases++;
  await page.evaluate(()=>{var label=document.querySelector('.ct-sidebar__heading [class*="styles_spellName"]');label.className='ct-spell-name';label.textContent='Magic Missile';cleanupMissiles();window.wandCharges=7;var originalSource=document.querySelector('.ct-sidebar__header-parent');originalSource.className='native-source';originalSource.textContent='Test item';document.querySelector('.ct-spell-caster__casting-action button').innerHTML='1 Charge<span class="ct-spell-caster__casting-action-count--limited-use">7</span>';for(const level of [1,3]){var row=document.createElement('div');row.className='ct-spells-spell';row.dataset.level=String(level);row.innerHTML='<span class="styles_spellName__fixture">Magic Missile</span><div class="ct-spells-spell__meta"><span>Legacy</span><span class="styles_itemName__fixture">Test item</span></div><div class="ct-spells-spell__action"><button id="item-missile-'+level+'">'+(level===1?'1 C':'1st3 C')+'</button></div>';row.querySelector('button').onclick=()=>{wandCharges-=level;document.querySelector('.ct-spell-caster__casting-action-count--limited-use').textContent=String(wandCharges);};document.body.append(row);}});
+
+ await page.evaluate(()=>{
+  const item='Test item';
+  const spellsTab=document.createElement('button'), inventoryTab=document.createElement('button');
+  spellsTab.textContent='Spells'; inventoryTab.textContent='Inventory';
+  document.body.append(spellsTab,inventoryTab);
+  let active=spellsTab;
+  const surface=document.createElement('section'), vault=document.createElement('div');
+  document.body.append(surface,vault);
+  window.nativeChargeAttempts=0;
+  window.nativeWandPipClicks=0;
+  window.suppressWandUpdate=false;
+  function renderInventory(){
+    surface.innerHTML='<div class="ct-inventory-item"><span class="styles_itemName__fixture">Test item</span><span class="charge-summary"></span></div>';
+    surface.querySelector('.charge-summary').textContent=wandCharges+'/7 Charges';
+    surface.querySelector('.ct-inventory-item').onclick=()=>{
+      vault.innerHTML='<aside role="dialog"><h1 class="ct-sidebar__heading">Test item</h1><button aria-label="Hide sidebar"></button><div class="ct-item-detail-abilities__limited-uses"><div class="ct-item-detail-abilities__limited-uses-label">Charges</div><div class="ct-item-detail-abilities__limited-uses-manager"></div></div></aside>';
+      vault.querySelector('button').onclick=()=>vault.replaceChildren();
+      renderPips();
+    };
+  }
+  function renderPips(){
+    const group=vault.querySelector('.ct-item-detail-abilities__limited-uses-manager');
+    group.replaceChildren();
+    for(let i=0;i<7;i++){
+      const pip=document.createElement('div');
+      pip.setAttribute('role','checkbox');
+      pip.setAttribute('aria-label','use');
+      pip.setAttribute('aria-checked',String(i<7-wandCharges));
+      pip.onclick=()=>{
+        nativeWandPipClicks++;
+        if(suppressWandUpdate)return;
+        wandCharges--;
+        const counter=document.querySelector('.ct-spell-caster__casting-action-count--limited-use');
+        if(counter)counter.textContent=String(wandCharges);
+        renderInventory();
+        renderPips();
+      };
+      group.append(pip);
+    }
+  }
+  spellsTab.onclick=()=>{active=spellsTab;surface.replaceChildren();vault.replaceChildren();};
+  inventoryTab.onclick=()=>{active=inventoryTab;renderInventory();};
+  wayBeyond20ActiveCharacterSheetTab=()=>active;
+  wayBeyond20CharacterSheetTab=name=>name==='Inventory'?inventoryTab:spellsTab;
+  window.wayBeyond20RestoreCharacterSheetTab=tab=>tab.click();
+  for(const button of document.querySelectorAll('button[id^="item-missile-"]'))button.onclick=()=>nativeChargeAttempts++;
+ });
  await page.locator('#item-missile-1').click();await page.locator('.wb20-missile-form').waitFor();assert.match(await page.locator('[name="slot"]').innerText(),/3 charges; 7 left/);await page.locator('[name="slot"]').selectOption('3');await page.locator('[name="targets"]').selectOption('2');await page.locator('[name="missiles-0"]').fill('4');await page.locator('[name="missiles-1"]').fill('1');await finish();
- assert.deepEqual(await page.evaluate(()=>[wandCharges,wayBeyond20SpellSlotState(1).available,wayBeyond20SpellSlotState(3).available,missilePackets[0].damages]),[4,4,4,['4d4+4','1d4+1']]);cases++;
+ assert.deepEqual(await page.evaluate(()=>[wandCharges,wayBeyond20SpellSlotState(1).available,wayBeyond20SpellSlotState(3).available,missilePackets[0].damages,nativeWandPipClicks,nativeChargeAttempts,wayBeyond20ActiveCharacterSheetTab().textContent]),[4,4,4,['4d4+4','1d4+1'],3,0,'Spells']);cases++;
  await page.evaluate(()=>{
   packets=[];missilePackets=[];window.missileCast=null;
   document.querySelector('.ct-spell-pane').classList.remove('ct-spell-pane');
@@ -196,13 +244,11 @@ module.exports=async(page,root,src,fn)=>{
  assert.match(await page.locator('[name="slot"]').innerText(),/3 charges; 4 left/,'live-shaped spell row supplies balance without a details panel');
  await finish(false);assert.equal(await page.evaluate(()=>wandCharges),4);assert.equal(await page.evaluate(()=>missilePackets.length),0);cases++;
  await page.evaluate(()=>{
-  const button=document.querySelector('#item-missile-1');
-  window.nativeChargeAttempts=0;
-  button.onclick=()=>{nativeChargeAttempts++;};
+  window.suppressWandUpdate=true;
  });
  await page.locator('#item-missile-1').click();await page.locator('.wb20-missile-form').waitFor();await finish();
- assert.deepEqual(await page.evaluate(()=>[nativeChargeAttempts,wandCharges,missilePackets.length]),[1,4,1]);
- assert.match(await page.evaluate(()=>warnings.join(' ')),/item charge spend could not be verified/);
+ assert.deepEqual(await page.evaluate(()=>[nativeChargeAttempts,nativeWandPipClicks,wandCharges,missilePackets.length]),[0,4,4,1]);
+ assert.match(await page.evaluate(()=>warnings.join(' ')),/verified 0 of 1 item charges spent/);
  cases++;
  await page.evaluate(()=>{
   resetSlots();

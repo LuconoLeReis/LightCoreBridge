@@ -121,6 +121,93 @@ function wb20MissileActionSlots(owner, level = null, expectedAvailable = null) {
     });
 }
 
+
+async function wb20SpendMissileItemCharges(owner, source, amount, expectedRemaining) {
+    let spent = 0;
+    if (owner !== character || !Number.isInteger(amount) || amount < 1 ||
+        !Number.isInteger(expectedRemaining) || expectedRemaining < amount) return spent;
+    const previous = wayBeyond20ActiveCharacterSheetTab();
+    const inventory = () => wayBeyond20CharacterSheetTab("Inventory");
+    if (!previous || !inventory()) return spent;
+    let interrupted = false;
+    let openedPane = false;
+    const interrupt = event => { if (event.isTrusted) interrupted = true; };
+    const current = () => !interrupted && owner === character;
+    const inInventory = () => current() && !!inventory() && wayBeyond20ActiveCharacterSheetTab() === inventory();
+    const waitFor = async (read, guard = inInventory) => {
+        for (let attempt = 0; attempt < 30 && guard(); attempt++) {
+            const result = read();
+            if (result) return result;
+            await new Promise(resolve => setTimeout(resolve, 70));
+        }
+        return null;
+    };
+    const readRow = () => {
+        const matches = Array.from(document.querySelectorAll('.ct-inventory-item,.ddbc-inventory-item'))
+            .filter(row => row.querySelector('[class*="styles_itemName"],.ct-inventory-item__name,.ddbc-inventory-item__name')
+                ?.textContent.replace(/\*$/, "").trim() === source);
+        if (matches.length !== 1) return null;
+        const row = matches[0];
+        const counts = row.textContent.match(/(\d+)\s*\/\s*(\d+)\s+Charges\b/i);
+        return counts ? {row, remaining: Number(counts[1]), max: Number(counts[2])} : null;
+    };
+    const readPane = () => {
+        const matches = Array.from(document.querySelectorAll('[role="dialog"]')).filter(pane =>
+            pane.querySelector(".ct-sidebar__heading")?.textContent.replace(/\*$/, "").trim() === source &&
+            !pane.querySelector('button[aria-label="Show sidebar"]'));
+        return matches.length === 1 ? matches[0] : null;
+    };
+    const readPips = () => {
+        const pane = readPane();
+        const groups = [...(pane?.querySelectorAll('.ct-item-detail-abilities__limited-uses,.ddbc-item-detail-abilities__limited-uses') || [])]
+            .filter(group => [...group.querySelectorAll('[class$="limited-uses-label"]')]
+                .some(label => label.textContent.trim() === "Charges"));
+        if (groups.length !== 1) return null;
+        return [...groups[0].querySelectorAll('[role="checkbox"][aria-label="use"][aria-checked]')];
+    };
+    document.addEventListener("pointerdown", interrupt, true);
+    document.addEventListener("keydown", interrupt, true);
+    try {
+        if (!inInventory()) inventory().click();
+        const initial = await waitFor(() => inInventory() && readRow(), current);
+        if (!initial || initial.remaining !== expectedRemaining || initial.max < initial.remaining) return spent;
+        if (!readPane()) {
+            initial.row.click();
+            openedPane = true;
+        }
+        const state = () => {
+            const row = readRow(), pips = readPips();
+            if (!row || !pips || pips.length !== initial.max || row.max !== initial.max ||
+                !pips.every(pip => ["true", "false"].includes(pip.getAttribute("aria-checked")))) return null;
+            const available = pips.filter(pip => pip.getAttribute("aria-checked") === "false");
+            return row.remaining === available.length ? {remaining: row.remaining, available} : null;
+        };
+        const first = await waitFor(state);
+        if (!first || first.remaining !== expectedRemaining) return spent;
+        for (; spent < amount && inInventory();) {
+            const before = state();
+            if (!before || before.remaining !== expectedRemaining - spent) break;
+            const pip = before.available[0];
+            if (!pip || pip.getAttribute("aria-disabled") === "true") break;
+            pip.click();
+            const after = await waitFor(() => {
+                const next = state();
+                return next && next.remaining !== before.remaining ? next : null;
+            });
+            if (!after || after.remaining !== before.remaining - 1) break;
+            spent++;
+        }
+        return spent;
+    } finally {
+        document.removeEventListener("pointerdown", interrupt, true);
+        document.removeEventListener("keydown", interrupt, true);
+        if (inInventory()) {
+            if (openedPane) readPane()?.querySelector('button[aria-label="Hide sidebar"]')?.click();
+            wayBeyond20RestoreCharacterSheetTab(previous);
+        }
+    }
+}
+
 async function wb20MissilePrepare({name, source, level, nativeCast, display, damageOnly, description, listCast}) {
     if (wb20SpellRuleIdentity(name,description)!=='Magic Missile' || display || damageOnly) return undefined;
     const owner=character, turn=wayBeyond20AttackActivationTurnKey();
@@ -214,7 +301,7 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
             const state=chargeMode ? {available:chargeAvailable} : nativeState || actionState || (!listCast ? pools[selected] : null);
             const remaining=chargeChoice?.remaining ?? chargeAvailable;
             const chargeUnverified=chargeMode && (!chargeChoice || chargeChoice.disabled ||
-                (remaining!==null && remaining<chargeChoice.charges) || (!listCast && remaining===null));
+                remaining===null || remaining<chargeChoice.charges);
             if(chargeUnverified || (!chargeMode && !freeChosen && (!state || state.available===0))){
                 const message = chargeMode
                     ? 'LightCore cannot verify the item charges. If you cast, check and record the charges manually.'
@@ -233,34 +320,9 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
             const commit=chargeMode?()=>paid ||= (async()=>{
                 if(owner!==character)return;
                 if(chargeUnverified){alertify.warning('Magic Missile was sent from the item; check its charges manually. No spell slot was spent.');return;}
-                const chargeBalance=()=>{
-                    const values=wb20MissileChargeOptions(owner,name,source)
-                        .map(option=>option.remaining).filter(Number.isInteger);
-                    return values.length && values.every(value=>value===values[0]) ? values[0] : null;
-                };
-                const pay=async()=>{
-                    const live=wb20MissileChargeOptions(owner,name,source).filter(option=>option.level===selected && option.charges===chargeChoice.charges && !option.disabled);
-                    if(live.length!==1){alertify.warning('Magic Missile was sent, but its item charge control changed. Check charges manually; do not cast again.');return;}
-                    const counter=live[0].remaining ?? (paneCharge?.isConnected ? paneCharge.textContent.trim() : null);
-                    if(counter && /^\d+$/.test(counter) && Number(counter)<chargeChoice.charges){alertify.warning('Magic Missile was sent, but the item charges changed before payment. Check charges manually; no spell slot was spent.');return;}
-                    const before=chargeBalance() ?? (counter !== null && /^\d+$/.test(counter) ? Number(counter) : null);
-                    wayBeyond20CommitNativeSpellCast(owner,live[0].identity,live[0].action)();
-                    if (before !== null) {
-                        const expected=before-chargeChoice.charges;
-                        for(let attempt=0;attempt<12 && owner===character;attempt++) {
-                            const observed=chargeBalance() ?? (paneCharge?.isConnected && /^\d+$/.test(paneCharge.textContent.trim())
-                                ? Number(paneCharge.textContent.trim()) : null);
-                            if(observed===expected)return;
-                            if(observed!==null && observed!==before)break;
-                            await new Promise(resolve=>setTimeout(resolve,100));
-                        }
-                    }
-                    if(owner===character)alertify.warning('Magic Missile rolled, but its item charge spend could not be verified. Check the item counter before retrying.');
-                };
-                if(!listCast && typeof wb20QuickVisitSpells==='function'){
-                    const result=await wb20QuickVisitSpells(async()=>{await pay();return true;});
-                    if(!result && owner===character)alertify.warning('Magic Missile was sent; check item charges manually. No spell slot was spent.');
-                }else await pay();
+                const spent = await wb20SpendMissileItemCharges(owner, source, chargeChoice.charges, remaining);
+                if (spent !== chargeChoice.charges && owner === character)
+                    alertify.warning(`Magic Missile rolled. LightCore verified ${spent} of ${chargeChoice.charges} item charges spent. Check the wand counter before retrying.`);
             })():freeChosen?freeCommit:()=>paid ||= (async()=>{
                 if(owner!==character)return;
                 if(!state || state.available===0){alertify.warning('Magic Missile was sent; check its slot payment manually. No automatic slot payment was made.');return;}

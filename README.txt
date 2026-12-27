@@ -1,5 +1,5 @@
-LIGHTCORE BRIDGE 1.73.158
-Browser build: 2.20.290
+LIGHTCORE BRIDGE 1.73.159
+Browser build: 2.20.291
 
 START HERE: INSTALL OR UPDATE
 https://lightcore-guide.nursing-research.workers.dev

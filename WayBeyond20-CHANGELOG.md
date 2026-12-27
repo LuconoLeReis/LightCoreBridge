@@ -1,3 +1,8 @@
+# LightCore Bridge 1.73.159 / 2.20.291
+
+- After a successful Magic Missile cast from a wand, use the matched inventory item's native charge controls and verify each charge. Return to the original sheet tab.
+- Link an existing summoned familiar from its companion card without recasting. Verify the native link marker before saving the association.
+
 # LightCore Bridge 1.73.158 / 2.20.290
 
 - Keep combat associated with its owning Roll20 game or Foundry world, even when another tabletop tab also reports initiative.

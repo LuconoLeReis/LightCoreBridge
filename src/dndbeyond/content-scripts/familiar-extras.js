@@ -215,19 +215,26 @@ async function wb20SyncFamiliarExtras(owner=character, expectedCast=null) {
         const notes=wb20FamiliarNativeProperty(pane,'Notes')?.querySelector('input,textarea');
         if(!notes)throw Error('The native familiar Notes field is unavailable.');
         const existingNotes=notes.value || '';
-        if(!existingNotes.includes(marker))wb20FamiliarNativeInput(notes,[existingNotes,marker,initial.appearance?'Appearance: '+initial.appearance:''].filter(Boolean).join('\n'));
+        if(!existingNotes.includes(marker)) {
+            wb20FamiliarNativeInput(notes,[existingNotes,marker,initial.appearance?'Appearance: '+initial.appearance:''].filter(Boolean).join(' / '));
+            await wb20FamiliarNativeWait(()=>wb20FamiliarNativeProperty(pane,'Notes')?.querySelector('input,textarea')
+                ?.value.includes(marker),current,8000,'saving the familiar link marker');
+        }
         if(!current())throw Error('The active familiar changed before native synchronization.');
         // Save the link before later edits, so a failed HP write can be retried without adding another Extra.
         if(!await wb20SaveFamiliar(owner,{...wb20Companions(owner)[0],nativeExtra:{name:rowName(row),baseUrl:initial.base.url,marker}}))
             throw Error('The native link could not be saved. No name or HP edit was attempted.');
-        wb20FamiliarNativeInput(pane.querySelector('.ct-customize-data-editor__property--name input'),initial.name);
-        await wb20FamiliarNativeWait(()=>wb20FamiliarNativeText(pane.querySelector('.ct-sidebar__heading')).replace(/Edit name/g,'').includes(initial.name),current);
+        if(rowName(row)!==initial.name)
+            wb20FamiliarNativeInput(pane.querySelector('.ct-customize-data-editor__property--name input'),initial.name);
+        pane=await wb20FamiliarNativeWait(()=>wb20FamiliarNativePane(initial.name),current,8000,'saving the familiar name');
         if(!await wb20SaveFamiliar(owner,{...wb20Companions(owner)[0],nativeExtra:{name:initial.name,baseUrl:initial.base.url,marker}}))
             throw Error('The name was saved but its link update failed. Retry from the companion card.');
         const maxInput=wb20FamiliarNativeProperty(pane,'Max HP')?.querySelector('input[type="number"]');
-        wb20FamiliarNativeInput(maxInput,initial.maxHP);
-        const nativeRow=await wb20FamiliarNativeWait(()=>allRows().find(r=>rowName(r)===initial.name &&
-            Number(wb20FamiliarNativeText(r.querySelector('.ct-extra-row__hp-value--total')))===initial.maxHP),current);
+        const readNativeMax=entry=>Number(wb20FamiliarNativeText(entry.querySelector('.ct-extra-row__hp-value--total')));
+        const namedRow=allRows().find(entry=>rowName(entry)===initial.name);
+        if(!namedRow || readNativeMax(namedRow)!==initial.maxHP)wb20FamiliarNativeInput(maxInput,initial.maxHP);
+        const nativeRow=await wb20FamiliarNativeWait(()=>allRows().find(entry=>rowName(entry)===initial.name &&
+            readNativeMax(entry)===initial.maxHP),current,8000,'saving the familiar maximum HP');
         if(Number(wb20FamiliarNativeText(nativeRow.querySelector('.ct-extra-row__hp-value--current')))!==initial.hp) {
             // This record was verified by its saved marker, or was just created by this cast.
             // A resummon must restore the newly rolled HP, not retain old native damage.
