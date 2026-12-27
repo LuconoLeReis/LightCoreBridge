@@ -8162,6 +8162,12 @@ function wayBeyond20ActiveCharacterSheetTab() {
         .find(tab => tab && (tab.getAttribute("aria-checked") === "true" || tab.classList.contains("styles_active__oWpHc"))) || null;
 }
 
+function wayBeyond20ShowNativeSheetSidebar() {
+    const buttons = [...document.querySelectorAll('[role="dialog"][aria-label="Information Sidebar"] button[aria-label="Show sidebar"]')]
+        .filter(button=>!button.disabled && button.getClientRects().length > 0);
+    if (buttons.length === 1) buttons[0].click();
+}
+
 function wayBeyond20RestoreCharacterSheetTab(tab) {
     if (!tab) return false;
     // If D&D Beyond re-rendered its tab buttons, find the same tab again by its label.

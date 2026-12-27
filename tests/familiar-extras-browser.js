@@ -7,7 +7,7 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.setContent('<button role="radio">Extras</button><div class="ct-extras"><button>Manage Extras</button><div id="rows"></div></div><div id="sidebar"></div>');
   await page.addScriptTag({content:`
-   var alerts=[],records=[],saved={},serial=0;
+   var alerts=[],records=[],saved={},serial=0,collapseNext=false;
    var character={_id:'test'},owner=character;
    var familiar={owner:'test',castId:'cast-1',kind:'familiar',status:'present',name:'Testwing',appearance:'songbird',hp:33,maxHP:33,base:{name:'Owl',source:'Monster Manual',url:'https://www.dndbeyond.com/monsters/1-owl'}};
    function wb20Companions(o){return o===character?[familiar]:[];}
@@ -22,7 +22,14 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
      row.querySelector('.ct-extra-row__hp-value--total').textContent=record.maxHP;
      row.querySelector('.ct-extra-row__name').onclick=()=>open(record);document.querySelector('#rows').append(row);
    }}
-   function open(record){const sidebar=document.querySelector('#sidebar');sidebar.innerHTML='<div role="dialog" aria-label="Information Sidebar"><button aria-label="Hide sidebar">Hide sidebar</button><div class="native-creature-card"><h1 class="ct-sidebar__heading"></h1><span id="customize">Customize</span><div id="editor"></div><div class="ddbc-collapsible__heading" id="hp">Hit Points</div><div id="hp-editor"></div><p>Flyby. Familiar cannot attack.</p><img alt="Owl"></div></div>';
+   function open(record){const sidebar=document.querySelector('#sidebar');
+     if(collapseNext){
+       collapseNext=false;
+       sidebar.innerHTML='<div role="dialog" aria-label="Information Sidebar"><button aria-label="Show sidebar">Show sidebar</button></div>';
+       sidebar.querySelector('button').onclick=()=>open(record);
+       return;
+     }
+     sidebar.innerHTML='<div role="dialog" aria-label="Information Sidebar"><button aria-label="Hide sidebar">Hide sidebar</button><div class="native-creature-card"><h1 class="ct-sidebar__heading"></h1><span id="customize">Customize</span><div id="editor"></div><div class="ddbc-collapsible__heading" id="hp">Hit Points</div><div id="hp-editor"></div><p>Flyby. Familiar cannot attack.</p><img alt="Owl"></div></div>';
      sidebar.querySelector('h1').textContent=record.name;sidebar.querySelector('button').onclick=()=>{sidebar.innerHTML='';};
      sidebar.querySelector('#customize').onclick=()=>{const editor=sidebar.querySelector('#editor');editor.innerHTML='<div class="ct-customize-data-editor__property ct-customize-data-editor__property--name"><input><div class="ct-customize-data-editor__property-label">Name</div></div><div class="ct-value-editor__property"><div class="ct-value-editor__property-label">Max HP</div><input type="number"></div><div class="ct-value-editor__property"><div class="ct-value-editor__property-label">Notes</div><input type="text"></div>';
        const inputs=editor.querySelectorAll('input');inputs[0].value=record.name;inputs[1].value=record.maxHP;inputs[2].value=record.notes;
@@ -48,6 +55,11 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
    var wayBeyond20NativeCastPending=false;function wb20ValidFamiliarProfile(p){return p;}
    var consent=false;async function wayBeyond20ConfirmChoice(){return consent;}
   `});
+  const characterSource=fs.readFileSync(path.join(root,'src/dndbeyond/content-scripts/character.js'),'utf8');
+  const sidebarStart=characterSource.indexOf('function wayBeyond20ShowNativeSheetSidebar(');
+  const sidebarEnd=characterSource.indexOf('function wayBeyond20RestoreCharacterSheetTab(',sidebarStart);
+  assert.ok(sidebarStart>=0 && sidebarEnd>sidebarStart);
+  await page.addScriptTag({content:characterSource.slice(sidebarStart,sidebarEnd)});
   await page.addScriptTag({path:path.join(root,'src/dndbeyond/content-scripts/familiar-extras.js')});
   assert.equal(await page.evaluate(()=>wb20SyncFamiliarExtras(owner,'cast-1')),true);
   assert.deepEqual(await page.evaluate(()=>records.map(r=>[r.name,r.hp,r.maxHP])),[['Testwing',33,33]]);
@@ -92,6 +104,7 @@ const root=process.env.WB20_SOURCE_ROOT || path.resolve(__dirname,'..');
     wb20FeatureForm=async (...args)=>{
       const result=await showConfirm(...args);
       document.querySelector('#sidebar').innerHTML='';
+      collapseNext=true;
       return result;
     };
     wayBeyond20ConfirmChoice=actualNativeConfirm;

@@ -124,11 +124,13 @@ function wb20MissileActionSlots(owner, level = null, expectedAvailable = null) {
 
 async function wb20SpendMissileItemCharges(owner, source, amount, expectedRemaining) {
     let spent = 0;
+    let failure = 'the item counter was unavailable';
+    const result = () => ({spent, failure});
     if (owner !== character || !Number.isInteger(amount) || amount < 1 ||
-        !Number.isInteger(expectedRemaining) || expectedRemaining < amount) return spent;
+        !Number.isInteger(expectedRemaining) || expectedRemaining < amount) return result();
     const previous = wayBeyond20ActiveCharacterSheetTab();
     const inventory = () => wayBeyond20CharacterSheetTab("Inventory");
-    if (!previous || !inventory()) return spent;
+    if (!previous || !inventory()) return result();
     let interrupted = false;
     let openedPane = false;
     const interrupt = event => { if (event.isTrusted) interrupted = true; };
@@ -168,12 +170,19 @@ async function wb20SpendMissileItemCharges(owner, source, amount, expectedRemain
     document.addEventListener("pointerdown", interrupt, true);
     document.addEventListener("keydown", interrupt, true);
     try {
+        failure = 'the casting dialog was still open';
+        if (!await waitFor(()=>!document.querySelector('.alertify:not(.ajs-hidden) .ajs-dialog'),current)) return result();
+        failure = 'the named item was not found with a readable charge count';
         if (!inInventory()) inventory().click();
         const initial = await waitFor(() => inInventory() && readRow(), current);
-        if (!initial || initial.remaining !== expectedRemaining || initial.max < initial.remaining) return spent;
+        if (!initial) return result();
+        failure = 'the item charge count changed before payment';
+        if (initial.remaining !== expectedRemaining || initial.max < initial.remaining) return result();
+        failure = 'the wand sidebar or its charge controls were unavailable';
         if (!readPane()) {
             initial.row.click();
             openedPane = true;
+            wayBeyond20ShowNativeSheetSidebar();
         }
         const state = () => {
             const row = readRow(), pips = readPips();
@@ -183,7 +192,8 @@ async function wb20SpendMissileItemCharges(owner, source, amount, expectedRemain
             return row.remaining === available.length ? {remaining: row.remaining, available} : null;
         };
         const first = await waitFor(state);
-        if (!first || first.remaining !== expectedRemaining) return spent;
+        if (!first || first.remaining !== expectedRemaining) return result();
+        failure = 'the native charge update did not settle';
         for (; spent < amount && inInventory();) {
             const before = state();
             if (!before || before.remaining !== expectedRemaining - spent) break;
@@ -197,7 +207,7 @@ async function wb20SpendMissileItemCharges(owner, source, amount, expectedRemain
             if (!after || after.remaining !== before.remaining - 1) break;
             spent++;
         }
-        return spent;
+        return result();
     } finally {
         document.removeEventListener("pointerdown", interrupt, true);
         document.removeEventListener("keydown", interrupt, true);
@@ -320,9 +330,9 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
             const commit=chargeMode?()=>paid ||= (async()=>{
                 if(owner!==character)return;
                 if(chargeUnverified){alertify.warning('Magic Missile was sent from the item; check its charges manually. No spell slot was spent.');return;}
-                const spent = await wb20SpendMissileItemCharges(owner, source, chargeChoice.charges, remaining);
+                const {spent, failure} = await wb20SpendMissileItemCharges(owner, source, chargeChoice.charges, remaining);
                 if (spent !== chargeChoice.charges && owner === character)
-                    alertify.warning(`Magic Missile rolled. LightCore verified ${spent} of ${chargeChoice.charges} item charges spent. Check the wand counter before retrying.`);
+                    alertify.warning(`Magic Missile rolled. LightCore verified ${spent} of ${chargeChoice.charges} item charges spent because ${failure}. Check the wand counter before retrying.`);
             })():freeChosen?freeCommit:()=>paid ||= (async()=>{
                 if(owner!==character)return;
                 if(!state || state.available===0){alertify.warning('Magic Missile was sent; check its slot payment manually. No automatic slot payment was made.');return;}

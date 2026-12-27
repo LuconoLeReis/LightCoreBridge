@@ -52,6 +52,7 @@ async function wb20FamiliarNativeOpen(row,current) {
     if(existing)return existing;
     if(!label?.isConnected || !expectedName || !current())throw Error('The selected native familiar is unavailable.');
     (label.querySelector('.ddbc-extra-name') || label).click();
+    wayBeyond20ShowNativeSheetSidebar();
     return wb20FamiliarNativeWait(()=>wb20FamiliarNativePane(expectedName),current,8000,'opening the selected familiar');
 }
 

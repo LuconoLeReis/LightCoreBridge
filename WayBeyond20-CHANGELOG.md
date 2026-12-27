@@ -1,3 +1,7 @@
+# LightCore Bridge 1.73.160 / 2.20.292
+
+Open the native sheet sidebar if D&D Beyond has collapsed it after the wand or familiar selection. Verify the named item or familiar before editing its fields.
+
 # LightCore Bridge 1.73.159 / 2.20.291
 
 - After a successful Magic Missile cast from a wand, use the matched inventory item's native charge controls and verify each charge. Return to the original sheet tab.

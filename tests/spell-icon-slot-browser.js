@@ -51,7 +51,7 @@ function fn(source,name,optional=false){const a=source.search(new RegExp('^(?:as
  async function wayBeyond20RequestPageSpellSlotChange(level,mode,before){await new Promise(resolve=>setTimeout(resolve,15));const state=wayBeyond20SpellSlotState(level);if(state?.available===before){state.availableControls[0].click();return {changed:true};}return {changed:false};}
  resetSlots();
  `});
- const names=['wayBeyond20SpellCastLevel','wayBeyond20CommitAfterDispatch','wayBeyond20SpellSlotHeaderLevel','wayBeyond20SpellSlotState','wayBeyond20WaitForSpellSlotBelow','wayBeyond20SpendSpellSlot','wayBeyond20AvailableSpellSlots','wayBeyond20SpellSlotControls','wayBeyond20CurrentSmiteCacheOwner','wayBeyond20EnsureSmiteCacheOwner','wayBeyond20ElementOwnText','sendRollWithCharacter','wayBeyond20DispatchRollWithCharacter','rollSpell','wayBeyond20DDBRollInputAvailable','execute','addRollButtonEx'];
+ const names=['wayBeyond20SpellCastLevel','wayBeyond20CommitAfterDispatch','wayBeyond20SpellSlotHeaderLevel','wayBeyond20SpellSlotState','wayBeyond20WaitForSpellSlotBelow','wayBeyond20SpendSpellSlot','wayBeyond20AvailableSpellSlots','wayBeyond20SpellSlotControls','wayBeyond20CurrentSmiteCacheOwner','wayBeyond20EnsureSmiteCacheOwner','wayBeyond20ElementOwnText','sendRollWithCharacter','wayBeyond20DispatchRollWithCharacter','rollSpell','wayBeyond20DDBRollInputAvailable','wayBeyond20ShowNativeSheetSidebar','execute','addRollButtonEx'];
  for(const name of names)await page.addScriptTag({content:fn(src,name)});
  const utils=read('src/dndbeyond/base/utils.js');
  await page.addScriptTag({content:fn(utils,'queryDamageTypeFromArray')+'\n'+fn(utils,'buildAttackRoll')});

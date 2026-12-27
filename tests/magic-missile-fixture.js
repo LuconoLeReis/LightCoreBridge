@@ -197,10 +197,14 @@ module.exports=async(page,root,src,fn)=>{
     surface.innerHTML='<div class="ct-inventory-item"><span class="styles_itemName__fixture">Test item</span><span class="charge-summary"></span></div>';
     surface.querySelector('.charge-summary').textContent=wandCharges+'/7 Charges';
     surface.querySelector('.ct-inventory-item').onclick=()=>{
-      vault.innerHTML='<aside role="dialog"><h1 class="ct-sidebar__heading">Test item</h1><button aria-label="Hide sidebar"></button><div class="ct-item-detail-abilities__limited-uses"><div class="ct-item-detail-abilities__limited-uses-label">Charges</div><div class="ct-item-detail-abilities__limited-uses-manager"></div></div></aside>';
+      vault.innerHTML='<aside role="dialog" aria-label="Information Sidebar"><button aria-label="Show sidebar">Show sidebar</button></aside>';
+      vault.querySelector('button').onclick=showWand;
+    };
+    function showWand(){
+      vault.innerHTML='<aside role="dialog" aria-label="Information Sidebar"><h1 class="ct-sidebar__heading">Test item</h1><button aria-label="Hide sidebar"></button><div class="ct-item-detail-abilities__limited-uses"><div class="ct-item-detail-abilities__limited-uses-label">Charges</div><div class="ct-item-detail-abilities__limited-uses-manager"></div></div></aside>';
       vault.querySelector('button').onclick=()=>vault.replaceChildren();
       renderPips();
-    };
+    }
   }
   function renderPips(){
     const group=vault.querySelector('.ct-item-detail-abilities__limited-uses-manager');
