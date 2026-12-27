@@ -233,12 +233,29 @@ async function wb20MissilePrepare({name, source, level, nativeCast, display, dam
             const commit=chargeMode?()=>paid ||= (async()=>{
                 if(owner!==character)return;
                 if(chargeUnverified){alertify.warning('Magic Missile was sent from the item; check its charges manually. No spell slot was spent.');return;}
+                const chargeBalance=()=>{
+                    const values=wb20MissileChargeOptions(owner,name,source)
+                        .map(option=>option.remaining).filter(Number.isInteger);
+                    return values.length && values.every(value=>value===values[0]) ? values[0] : null;
+                };
                 const pay=async()=>{
                     const live=wb20MissileChargeOptions(owner,name,source).filter(option=>option.level===selected && option.charges===chargeChoice.charges && !option.disabled);
                     if(live.length!==1){alertify.warning('Magic Missile was sent, but its item charge control changed. Check charges manually; do not cast again.');return;}
                     const counter=live[0].remaining ?? (paneCharge?.isConnected ? paneCharge.textContent.trim() : null);
                     if(counter && /^\d+$/.test(counter) && Number(counter)<chargeChoice.charges){alertify.warning('Magic Missile was sent, but the item charges changed before payment. Check charges manually; no spell slot was spent.');return;}
+                    const before=chargeBalance() ?? (counter !== null && /^\d+$/.test(counter) ? Number(counter) : null);
                     wayBeyond20CommitNativeSpellCast(owner,live[0].identity,live[0].action)();
+                    if (before !== null) {
+                        const expected=before-chargeChoice.charges;
+                        for(let attempt=0;attempt<12 && owner===character;attempt++) {
+                            const observed=chargeBalance() ?? (paneCharge?.isConnected && /^\d+$/.test(paneCharge.textContent.trim())
+                                ? Number(paneCharge.textContent.trim()) : null);
+                            if(observed===expected)return;
+                            if(observed!==null && observed!==before)break;
+                            await new Promise(resolve=>setTimeout(resolve,100));
+                        }
+                    }
+                    if(owner===character)alertify.warning('Magic Missile rolled, but its item charge spend could not be verified. Check the item counter before retrying.');
                 };
                 if(!listCast && typeof wb20QuickVisitSpells==='function'){
                     const result=await wb20QuickVisitSpells(async()=>{await pay();return true;});

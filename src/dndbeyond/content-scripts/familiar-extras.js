@@ -17,14 +17,14 @@ function wb20FamiliarNativeInput(input, value) {
     input.blur();
 }
 
-async function wb20FamiliarNativeWait(read, current, milliseconds=8000) {
+async function wb20FamiliarNativeWait(read, current, milliseconds=8000, stage="updating the familiar controls") {
     const until=Date.now()+milliseconds;
     while(current() && Date.now()<until) {
         const value=read();if(value)return value;
         await new Promise(resolve=>setTimeout(resolve,75));
     }
     if(!current())throw Error('Familiar synchronization stopped because the sheet or your selection changed.');
-    throw Error('D&D Beyond did not finish updating the familiar controls.');
+    throw Error('D&D Beyond did not finish ' + stage + '.');
 }
 
 function wb20FamiliarNativeButton(root, label) {
@@ -39,16 +39,20 @@ async function wb20FamiliarNativeConfirm(title,message,yesLabel,noLabel) {
     return wayBeyond20ConfirmChoice(title,message,yesLabel,noLabel);
 }
 
+function wb20FamiliarNativePane(name) {
+    return Array.from(document.querySelectorAll('[role="dialog"]')).find(pane=>
+        wb20FamiliarNativeText(pane.querySelector('.ct-sidebar__heading')).replace(/\*$/,'')===name &&
+        pane.querySelector('img[alt]') && !pane.querySelector('button[aria-label="Show sidebar"]')) || null;
+}
+
 async function wb20FamiliarNativeOpen(row,current) {
-    const expectedName=wb20FamiliarNativeText(row.querySelector('.ct-extra-row__name,.ddbc-extra-name')).replace(/\*$/,'');
-    row.querySelector('.ct-extra-row__name,.ddbc-extra-name')?.click();
-    return wb20FamiliarNativeWait(()=>{
-        // Current DDB uses a hashed body class and puts the heading outside the body.
-        // Scope the edit to the native sidebar that actually displays the selected name.
-        return Array.from(document.querySelectorAll('[role="dialog"]')).find(pane=>
-            wb20FamiliarNativeText(pane.querySelector('.ct-sidebar__heading')).replace(/\*$/,'')===expectedName &&
-            pane.querySelector('img[alt]')) || null;
-    },current);
+    const label=row.querySelector('.ct-extra-row__name,.ddbc-extra-name');
+    const expectedName=wb20FamiliarNativeText(label).replace(/\*$/,'');
+    const existing=wb20FamiliarNativePane(expectedName);
+    if(existing)return existing;
+    if(!label?.isConnected || !expectedName || !current())throw Error('The selected native familiar is unavailable.');
+    (label.querySelector('.ddbc-extra-name') || label).click();
+    return wb20FamiliarNativeWait(()=>wb20FamiliarNativePane(expectedName),current,8000,'opening the selected familiar');
 }
 
 async function wb20FamiliarNativeCustomize(pane,current) {
@@ -56,9 +60,10 @@ async function wb20FamiliarNativeCustomize(pane,current) {
         const customize=Array.from(pane.querySelectorAll('*')).find(el=>
             el.children.length===0 && /^Customize\*?$/.test(wb20FamiliarNativeText(el)));
         if(!customize)throw Error('The native familiar Customize control is unavailable.');
-        customize.click();
+        (customize.closest('.ddbc-collapsible__header') || customize).click();
     }
-    await wb20FamiliarNativeWait(()=>pane.querySelector('.ct-customize-data-editor__property--name input'),current);
+    await wb20FamiliarNativeWait(()=>pane.isConnected && pane.querySelector('.ct-customize-data-editor__property--name input'),
+        current,8000,'opening the familiar customization fields');
     return pane;
 }
 
@@ -132,6 +137,14 @@ async function wb20SyncFamiliarExtras(owner=character, expectedCast=null) {
             row=matches[0];pane=await wb20FamiliarNativeOpen(row,current);
             const matchingForm=Array.from(pane.querySelectorAll('img[alt]')).some(img=>img.getAttribute('alt')===initial.base.name);
             if(!matchingForm)throw Error('An existing Extra has this name but a different or unreadable form. It was not changed.');
+            const expectedName=rowName(row);
+            // Finish the native sidebar interaction before opening our dialog.
+            // D&D Beyond handles outside clicks and closes an active sidebar.
+            const hide=wb20FamiliarNativeButton(pane,'Hide sidebar') || wb20FamiliarNativeButton(document,'Hide sidebar');
+            if(hide){
+                hide.click();
+                await wb20FamiliarNativeWait(()=>!wb20FamiliarNativePane(expectedName),current,8000,'closing the verified familiar preview');
+            }
             let consent;
             ownQuestion=true;
             console.info('LightCore familiar Extras: confirming existing link');
@@ -143,7 +156,9 @@ async function wb20SyncFamiliarExtras(owner=character, expectedCast=null) {
                 console.info('LightCore familiar Extras: link not accepted',!consent?'declined':interrupted?'interrupted':owner!==character?'owner changed':wb20Companions(owner)[0]?.castId!==initial.castId?'cast changed':'tab changed');
                 return false;
             }
-            const currentMatch=allRows().filter(candidate=>rowName(candidate)===rowName(row));
+            await wb20FamiliarNativeWait(()=>!document.querySelector('.alertify:not(.ajs-hidden) .ajs-dialog'),
+                current,8000,'closing the link confirmation');
+            const currentMatch=allRows().filter(candidate=>rowName(candidate)===expectedName);
             if(currentMatch.length!==1)throw Error('The selected native familiar changed before linking.');
             row=currentMatch[0];
             // The consent dialog can dismiss the native sidebar. Reacquire the

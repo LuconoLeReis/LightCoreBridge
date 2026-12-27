@@ -10149,8 +10149,8 @@ async function rollSpell(force_display = false, force_to_hit_only = false, force
     const currentTurn = spellData ? wayBeyond20AttackActivationTurnKey() : null;
     const activeTab = () => wayBeyond20ActiveCharacterSheetTab()?.textContent.trim();
     const currentTab = spellData ? activeTab() : null;
-    const current = () => !spellData || (currentOwner === character && currentTurn === wayBeyond20AttackActivationTurnKey() &&
-        currentTab === activeTab());
+    const current = () => !spellData || (wayBeyond20DDBRollInputAvailable() && currentOwner === character &&
+        currentTurn === wayBeyond20AttackActivationTurnKey() && currentTab === activeTab());
     const properties = spellData?.properties || propertyListToDict($(".ct-spell-pane .ct-spell-detail [role=list] > div"));
     //console.log("Properties are : " + String(properties));
     const spell_source = spellData?.identity.source ?? (typeof wb20SpellSource === 'function' ? wb20SpellSource(document.querySelector('.ct-spell-pane')) :

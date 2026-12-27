@@ -43,7 +43,7 @@ module.exports=async(page,root,src,fn)=>{
  await page.locator('.wb20-missile-form').waitFor();assert.equal(await page.locator('[name="slot"]').inputValue(),'free');await finish();assert.deepEqual(await page.evaluate(()=>[freeMissiles,wayBeyond20SpellSlotState(1).available,missilePackets.length]),[1,4,1]);cases++;
  await page.evaluate(()=>{cleanupMissiles();document.querySelector('.ct-spell-caster__modifier-amount').textContent='2d4+2';window.missileCast=execute('ct-spell-pane');});await page.locator('.wb20-missile-form').waitFor();await finish();assert.equal(await page.evaluate(()=>missilePackets.length),0);assert.equal(await page.evaluate(()=>wayBeyond20SpellSlotState(1).available),4);cases++;
  // Native sidebar Cast is intercepted BEFORE DDB can pay or other roll handlers run.
- await page.addScriptTag({content:'var wayBeyond20NativeCastPending=false,wayBeyond20NativeCastReplays=new WeakSet();'+fn(src,'wayBeyond20DDBRollInputAvailable')+fn(src,'wayBeyond20InstallNativeSpellCasting')});
+ await page.addScriptTag({content:'var wayBeyond20NativeCastPending=false,wayBeyond20NativeCastReplays=new WeakSet();'+fn(src,'wayBeyond20InstallNativeSpellCasting')});
  await page.evaluate(()=>{cleanupMissiles();var realExecute=execute;execute=(...args)=>window.missileCast=realExecute(...args);window.nativeButtonClicks=0;document.querySelector('.ct-spell-caster__casting-action button').onclick=()=>{nativeButtonClicks++;document.querySelector('[data-level="1"]').click();};wayBeyond20InstallNativeSpellCasting();});
  await page.locator('.ct-spell-caster__casting-action button').click();await page.locator('.wb20-missile-form').waitFor();await finish(false);assert.deepEqual(await page.evaluate(()=>[nativeButtonClicks,wayBeyond20SpellSlotState(1).available,missilePackets.length]),[0,4,0]);cases++;
  for(const name of ['wayBeyond20SpellRowLevel','wayBeyond20NativeSpellIdentity','wayBeyond20NativeSpellPaneMatches','wayBeyond20CommitNativeSpellCast','wayBeyond20RunNativeSpellCast'])await page.addScriptTag({content:fn(src,name)});
@@ -195,6 +195,15 @@ module.exports=async(page,root,src,fn)=>{
  await page.locator('#item-missile-1').click();await page.locator('.wb20-missile-form').waitFor();
  assert.match(await page.locator('[name="slot"]').innerText(),/3 charges; 4 left/,'live-shaped spell row supplies balance without a details panel');
  await finish(false);assert.equal(await page.evaluate(()=>wandCharges),4);assert.equal(await page.evaluate(()=>missilePackets.length),0);cases++;
+ await page.evaluate(()=>{
+  const button=document.querySelector('#item-missile-1');
+  window.nativeChargeAttempts=0;
+  button.onclick=()=>{nativeChargeAttempts++;};
+ });
+ await page.locator('#item-missile-1').click();await page.locator('.wb20-missile-form').waitFor();await finish();
+ assert.deepEqual(await page.evaluate(()=>[nativeChargeAttempts,wandCharges,missilePackets.length]),[1,4,1]);
+ assert.match(await page.evaluate(()=>warnings.join(' ')),/item charge spend could not be verified/);
+ cases++;
  await page.evaluate(()=>{
   resetSlots();
   packets=[];missilePackets=[];events=[];warnings=[];
