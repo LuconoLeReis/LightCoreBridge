@@ -755,6 +755,8 @@ function wayBeyond20FvttReadCurrentTurn() {
 }
 
 let wayBeyond20FvttLastTurnKey = "";
+// The last combat position this page saw; a restatement does not clear it.
+let wayBeyond20FvttSeenTurnKey = "";
 let wayBeyond20FvttTurnTimer = 0;
 const wayBeyond20FvttHookIds = [];
 
@@ -763,6 +765,7 @@ function wayBeyond20FvttPublishTurn() {
     const current = wayBeyond20FvttReadCurrentTurn();
     if (!current) return;
     if (current.active === false) {
+        wayBeyond20FvttSeenTurnKey = "inactive";
         if (wayBeyond20FvttLastTurnKey === "inactive") return;
         wayBeyond20FvttLastTurnKey = "inactive";
         wayBeyond20FvttSend({ action: "waybeyond20-turn-update", current });
@@ -770,8 +773,13 @@ function wayBeyond20FvttPublishTurn() {
     }
     // Token movement refreshes target positions without being a new turn.
     const key = JSON.stringify([current.turnKey, current.targets]);
+    // fresh: this combat moved while the page watched, not a restatement or first reading.
+    const fresh = wayBeyond20FvttLastTurnKey !== "" && wayBeyond20FvttSeenTurnKey !== "" &&
+        wayBeyond20FvttSeenTurnKey !== current.turnKey;
+    wayBeyond20FvttSeenTurnKey = current.turnKey;
     if (key === wayBeyond20FvttLastTurnKey) return;
     wayBeyond20FvttLastTurnKey = key;
+    if (fresh) current.fresh = true;
     wayBeyond20FvttSend({ action: "waybeyond20-turn-update", current });
 }
 

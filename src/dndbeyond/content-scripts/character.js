@@ -11906,12 +11906,46 @@ function wb20TurnSteppedBack(before, after) {
     return old.length > 2 && old.length === now.length && now.every((id, i) => id === old[(i + old.length - 1) % old.length]);
 }
 
+// Custom tracker lines count: each is published as a turn of its own, so the order
+// the sheet compares must hold them too.
 function wb20Roll20Order(turnKey) {
-    try { return JSON.parse(turnKey).filter(e => e.id && e.id !== "-1").map(e => `${e.id}|${e.custom}|${e.pageId}`); }
+    try { return JSON.parse(turnKey).filter(e => e.id || e.custom).map(e => `${e.id}|${e.custom}|${e.pageId}`); }
     catch (_) { return []; }
 }
 
-function wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source = "Roll20") {
+// Two reports come from the same game when the same tab sent them, or tabs showing the
+// same game did. An unknown sender never blocks: older reports carry no origin.
+function wb20SameTurnGame(a, b) {
+    if (!a || !b) return true;
+    return a.tabId === b.tabId || (!!a.game && a.game === b.game);
+}
+
+// A Roll20 custom tracker line: a turn in the order, never a combatant. Roll20 gives
+// it the id "-1"; the page script publishes it as "custom:<label>".
+function wb20IsCustomTurnId(id) {
+    const value = String(id || "");
+    return value === "-1" || value.startsWith("custom:");
+}
+
+// Is this character in a reported turn order, by linked token or by name?
+function wb20TurnOrderHasCharacter(targets, source) {
+    const prefix = source === "Foundry" ? "waybeyond20-foundry" : "waybeyond20-roll20";
+    const list = character.getSetting(prefix + "-token-ids", []);
+    const ids = new Set((Array.isArray(list) ? list : []).concat(character.getSetting(prefix + "-token-id", "") || [])
+        .map(id => String(id)).filter(Boolean));
+    const me = wayBeyond20NormalizeNameForTokenMatch(character._name);
+    const named = value => {
+        const name = wayBeyond20NormalizeNameForTokenMatch(value || "");
+        return !!name && !!me && (name === me || name === `${me} - leveled up` || me === `${name} - leveled up`);
+    };
+    // A custom label is not this character, whatever it is called.
+    return (Array.isArray(targets) ? targets : []).some(t => t && !wb20IsCustomTurnId(t.tokenId || t.key) &&
+        (ids.has(String(t.tokenId || t.key || "")) || named(t.tokenName) || named(t.name)));
+}
+
+var wb20HeldForeignTurn = 0;
+
+function wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source = "Roll20", origin = null, settled = false) {
     if (typeof wb20TSSelected === 'function' && wb20TSSelected()) return;
     if (!character || !turnInfo) return;
     if (!["Roll20", "Foundry"].includes(source)) return;
@@ -11931,7 +11965,48 @@ function wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source = "Roll20") {
         previousState.combatSource !== source) return;
     let state = wayBeyond20NormalizeTurnTrackerState(previousState, activeEffects);
 
-    wayBeyond20CharacterDebug("Roll20 turn update received", { turnInfo, previousState });
+    wayBeyond20CharacterDebug("Roll20 turn update received", { turnInfo, previousState, origin });
+
+    // One game owns a tracked combat. Another open game of the same tabletop may be
+    // idle or running a different fight; it may neither end this one nor redirect it.
+    const owned = previousState.inCombat ? previousState : savedCombat;
+    const owner = owned && owned.combatSource === source ? owned.combatGame || null : null;
+    // A report of the very encounter on record is that game's, whatever tab it came from.
+    const sameEncounter = turnInfo.active !== false && !!owned &&
+        wb20SameEncounter(source, String(owned.currentRoll20Turn?.turnKey || ""), String(turnInfo.turnKey || ""));
+    const foreign = !!origin && !!owner && !sameEncounter && !wb20SameTurnGame(owner, origin);
+    if (foreign && turnInfo.active === false) return;
+    // A manual End belongs to the game that was ended. Another game's empty tracker does not lift it.
+    if (turnInfo.active === false && origin && !previousState.inCombat && state.suppressedRoll20TurnKey &&
+        state.combatGame && !wb20SameTurnGame(state.combatGame, origin)) return;
+    // A held report whose game has since reported for itself is out of date.
+    if (settled && previousState.inCombat && !foreign) return;
+    if (foreign && previousState.inCombat) {
+        // Follow the other game only on evidence. Ownership is confirmed once the owning
+        // game's tracker has been seen to move; until then it is only the first answer.
+        // Confirmed: only a moving order that holds this character, when the owner's does
+        // not, takes over. Two games that both hold the character never trade a confirmed
+        // fight, so a step in one cannot reset the turn economy of the other.
+        // Unconfirmed: the order that holds this character wins, and between two alike
+        // the one that moves does. A restatement never beats a confirmed fight.
+        const there = wb20TurnOrderHasCharacter(turnInfo.targets, source);
+        const here = wb20TurnOrderHasCharacter(previousState.knownTargets, source);
+        const moved = turnInfo.fresh === true;
+        const takeOver = owner.live === true ? moved && there && !here : there === here ? moved : there;
+        if (!takeOver) return;
+        previousState = { ...previousState, inCombat: false };
+        state = wayBeyond20NormalizeTurnTrackerState(previousState, activeEffects);
+    } else if (foreign && !settled && turnInfo.fresh !== true && typeof setTimeout === "function") {
+        // Only a saved encounter from another game is on record, and this is a restatement.
+        // Give that game a moment to answer for its own encounter before starting a new one.
+        const sheet = character;
+        if (wb20HeldForeignTurn) clearTimeout(wb20HeldForeignTurn);
+        wb20HeldForeignTurn = setTimeout(() => {
+            wb20HeldForeignTurn = 0;
+            if (sheet === character) wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source, origin, true);
+        }, 1500);
+        return;
+    }
 
     if (turnInfo.active === false) {
         // An idle/background VTT does not own a manual or another VTT's combat.
@@ -11942,6 +12017,7 @@ function wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source = "Roll20") {
         state.inCombat = false;
         delete state.turnEconomyBackup;
         state.combatSource = "";
+        delete state.combatGame;
         state.combatStartedAt = null;
         delete state.initiativeTotal;
         delete state.initiativeOverride;
@@ -11971,6 +12047,13 @@ function wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source = "Roll20") {
     state.combatStartedAt = wasOutOfCombat
         ? Math.max(Date.now(), Number(previousState.combatStartedAt || 0) + 1) : state.combatStartedAt || Date.now();
     if (wasOutOfCombat || previousState.combatSource !== source) delete state.initiativeOverride;
+    // Remember which game this combat belongs to. Every report applied here came from it.
+    // live: that game's tracker has been seen to move, so it is not a leftover order.
+    if (origin) {
+        const live = turnInfo.fresh === true || (!wasOutOfCombat && previousState.combatSource === source &&
+            previousState.combatGame?.live === true);
+        state.combatGame = { tabId: origin.tabId, game: origin.game || "", ...(live ? { live: true } : {}) };
+    } else if (wasOutOfCombat || previousState.combatSource !== source) delete state.combatGame;
     if (wasOutOfCombat) {
         state = wayBeyond20NormalizeTurnTrackerState(state, activeEffects, { reset: true });
         state.localTurnNumber = 0;
@@ -11983,12 +12066,15 @@ function wayBeyond20ResetTurnResourcesFromRoll20(turnInfo, source = "Roll20") {
     const tokenIds = Array.isArray(storedTokenIds) ? storedTokenIds.map(id => String(id)) : [];
     const tokenName = wayBeyond20NormalizeNameForTokenMatch(turnInfo.tokenName || turnInfo.custom || "");
     const characterName = wayBeyond20NormalizeNameForTokenMatch(character._name);
-    const tokenNameMatches = !!tokenName && !!characterName && (
+    // A custom tracker label is a turn in the order but nobody's token: it is never this
+    // character's own turn and never teaches a token id, even when it carries their name.
+    const customLine = source === "Roll20" && wb20IsCustomTurnId(turnTokenId);
+    const tokenNameMatches = !customLine && !!tokenName && !!characterName && (
         tokenName === characterName ||
         tokenName === `${characterName} - leveled up` ||
         characterName === `${tokenName} - leveled up`
     );
-    const isThisCharactersTurn = !!turnTokenId && (
+    const isThisCharactersTurn = !!turnTokenId && !customLine && (
         turnTokenId === storedTokenId || tokenIds.includes(turnTokenId) || tokenNameMatches
     );
 
@@ -12072,7 +12158,7 @@ function handleMessage(request, sender, sendResponse) {
     } else if (request.action == "waybeyond20-token-binding") {
         wayBeyond20BindRoll20Token(request);
     } else if (request.action == "waybeyond20-turn-update") {
-        wayBeyond20ResetTurnResourcesFromRoll20(request.current || {}, request.source || "Roll20");
+        wayBeyond20ResetTurnResourcesFromRoll20(request.current || {}, request.source || "Roll20", request.origin || null);
     } else if (request.action == "waybeyond20-damage-result") {
         if (!wayBeyond20CharacterMatchesMessageCharacter(request.character || {})) return;
         const totalDamage = Number(request.totalDamage || 0);

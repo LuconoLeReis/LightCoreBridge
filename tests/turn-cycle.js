@@ -36,8 +36,8 @@ const c = vm.createContext({console,Campaign:{get:()=>raw,activePage:()=>page},
 vm.runInContext(require('./combat-source')(),c);
 for(const name of ['wayBeyond20NormalizeTurnTrackerState','wayBeyond20HasActiveCombatState','wayBeyond20ResetTurnResourcesFromRoll20'])
     vm.runInContext(fn(receiver,name),c);
-for(const name of ['wayBeyond20ReadCurrentTurn','wayBeyond20PollCurrentTurn']) vm.runInContext(fn(producer,name),c);
-vm.runInContext('let wayBeyond20LastTurnOrderKey=""; let wayBeyond20LastObservedRoll20TokenId=""; let wayBeyond20LastObservedRoll20WasCharacter=false;',c);
+for(const name of ['wayBeyond20WatchTurnOrder','wayBeyond20ReadCurrentTurn','wayBeyond20PollCurrentTurn']) vm.runInContext(fn(producer,name),c);
+vm.runInContext('let wayBeyond20SeenTurnKey=""; var wayBeyond20TurnOrderWatched=null; let wayBeyond20LastTurnOrderKey=""; let wayBeyond20LastObservedRoll20TokenId=""; let wayBeyond20LastObservedRoll20WasCharacter=false;',c);
 const counters = () => [state.action,state.bonusAction,state.reaction,state.movement,state.attacksRemaining,state.localTurnNumber];
 const poll = () => c.wayBeyond20PollCurrentTurn();
 const order = ids => {raw=JSON.stringify(ids.map(id=>({id,pr:10,_pageid:'map'})));poll();};

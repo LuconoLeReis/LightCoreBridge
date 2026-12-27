@@ -281,6 +281,32 @@ assert.ok(pageScript.includes('} else if (rollMode == "selfroll") {'), 'self rol
     assert.equal(state.combatSource, 'Roll20', 'another VTT combat still blocks an unselected Foundry report');
 }
 
+// Each report says whether the combat moved while this page watched. With two worlds open
+// the sheet uses that to tell a live fight from a leftover one.
+{
+    const { c, messages } = makeContext('14.369');
+    const world = makeWorld('14.369');
+    world.addToken('tokMob', 'Zombie', 300, 0); world.addToken('tokSelf', 'Hero', 0, 0);
+    c.game.scenes = { get: () => world.scene };
+    c.game.combat = makeCombat(world, [world.combatant('m', 'tokMob', 'Zombie', 18), world.combatant('s', 'tokSelf', 'Hero', 2)], 3, 0);
+    c.wayBeyond20FvttPublishTurn();
+    assert.equal(messages.at(-1).current.active, true);
+    assert.equal(messages.at(-1).current.fresh, undefined, 'the first reading is not a move');
+    c.game.combat.setTurn(3, 1); c.wayBeyond20FvttPublishTurn();
+    assert.equal(messages.at(-1).current.fresh, true, 'a turn change while watching is');
+    const before = messages.length;
+    vm.runInContext('wayBeyond20FvttLastTurnKey = ""', c); // what the RequestCurrentTurn listener does
+    c.wayBeyond20FvttPublishTurn();
+    assert.equal(messages.length, before + 1, 'the page restates on request');
+    assert.equal(messages.at(-1).current.fresh, undefined, 'a restatement is not a move');
+    c.game.combat.setTurn(4, 0); c.wayBeyond20FvttPublishTurn();
+    assert.equal(messages.at(-1).current.fresh, true, 'the next real change is');
+    const moved = messages.length;
+    world.tokens.get('tokMob').x = 600; c.wayBeyond20FvttPublishTurn();
+    assert.equal(messages.length, moved + 1, 'a token that walks refreshes the targets');
+    assert.equal(messages.at(-1).current.fresh, undefined, 'but the combat did not move');
+}
+
 // A Foundry tab is registered before WB20 adds the world name to its title. "Send rolls to this
 // World" compares that title, so the stored tab must follow title changes. Found live 2026-10-23
 // ("Virtual Table Top Not Found" for every roll while a specific Foundry world was selected).

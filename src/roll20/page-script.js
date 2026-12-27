@@ -553,6 +553,19 @@ function wayBeyond20ReadTurnOrderTargets(order) {
 }
 
 let wayBeyond20LastTurnOrderKey = "";
+// The last tracker order this page saw. A restatement clears the duplicate
+// filter above, never this, so a report can say whether the tracker really moved.
+let wayBeyond20SeenTurnKey = "";
+var wayBeyond20TurnOrderWatched = null;
+
+// Roll20 announces every tracker change as it happens. The one-second poll alone
+// merges two quick steps into one report, and with three combatants two steps
+// forward leave the same order as one step back.
+function wayBeyond20WatchTurnOrder() {
+    if (wayBeyond20TurnOrderWatched || typeof Campaign === "undefined" || typeof Campaign?.on !== "function") return;
+    wayBeyond20TurnOrderWatched = Campaign;
+    Campaign.on("change:turnorder change:initiativepage", wayBeyond20PollCurrentTurn);
+}
 
 function wayBeyond20ReadCurrentTurn() {
     if (typeof Campaign === "undefined" || typeof Campaign?.activePage !== "function" ||
@@ -600,11 +613,13 @@ function wayBeyond20ReadCurrentTurn() {
 }
 
 function wayBeyond20PollCurrentTurn() {
+    wayBeyond20WatchTurnOrder();
     const current = wayBeyond20ReadCurrentTurn();
     if (!current) return;
 
     if (current.active === false) {
         const inactiveKey = "inactive";
+        wayBeyond20SeenTurnKey = inactiveKey;
         if (inactiveKey === wayBeyond20LastTurnOrderKey) return;
         wayBeyond20LastTurnOrderKey = inactiveKey;
         sendCustomEvent("SendMessage", [{
@@ -614,13 +629,20 @@ function wayBeyond20PollCurrentTurn() {
         return;
     }
 
-    if (!current.tokenId || current.tokenId === "-1") return;
+    // A custom tracker line (Roll20 gives it the id "-1") is still a turn, and it is
+    // not the previous combatant's. Dropping it left that combatant current, so a
+    // lone player token never saw its own turn come round again.
+    if (!current.tokenId || current.tokenId === "-1") current.tokenId = "custom:" + String(current.custom || "");
     const turnKey = current.orderKey || [current.tokenId, current.custom, current.pr, current.pageId].join("|");
     // Movement/name changes refresh the preview, but are NOT new turns.
     const key = JSON.stringify([turnKey, current.targets]);
+    // fresh: this tracker moved while the page watched, not a restatement or first reading.
+    const fresh = wayBeyond20LastTurnOrderKey !== "" && wayBeyond20SeenTurnKey !== "" && wayBeyond20SeenTurnKey !== turnKey;
+    wayBeyond20SeenTurnKey = turnKey;
     if (key === wayBeyond20LastTurnOrderKey) return;
     wayBeyond20LastTurnOrderKey = key;
     current.turnKey = turnKey;
+    if (fresh) current.fresh = true;
     sendCustomEvent("SendMessage", [{
         action: "waybeyond20-turn-update",
         current
@@ -637,6 +659,9 @@ function wayBeyond20RestateCurrentTurn() {
 }
 
 function wayBeyond20StopTurnOrderMonitor() {
+    if (wayBeyond20TurnOrderWatched && typeof wayBeyond20TurnOrderWatched.off === "function")
+        wayBeyond20TurnOrderWatched.off("change:turnorder change:initiativepage", wayBeyond20PollCurrentTurn);
+    wayBeyond20TurnOrderWatched = null;
     if (!wayBeyond20TurnOrderMonitorId) return;
     clearInterval(wayBeyond20TurnOrderMonitorId);
     wayBeyond20TurnOrderMonitorId = 0;

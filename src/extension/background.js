@@ -278,6 +278,30 @@ function filterVTTTab(request, limit, tabs, titleCB, send = sendMessageWithLog) 
     return found
 }
 
+// Which tabletop tab a turn update came from. Roll20 serves every game from the same
+// address, so the tab and its title are the only identity the extension has.
+function wb20TurnOrigin(sender) {
+    const tab = sender && sender.tab;
+    if (!tab || tab.id === undefined || tab.id === null) return null;
+    const url = String(tab.url || ""), rawTitle = String(tab.title || "");
+    const roll20 = urlMatches(url, ROLL20_URL) || urlMatches(url, ROLL20_URL_NO_SLASH) || isRoll20(rawTitle);
+    const title = roll20 ? roll20Title(rawTitle) : fvttTitle(rawTitle);
+    let host = "";
+    if (!roll20) { try { host = new URL(url).host; } catch (_) {} }
+    const vtt = roll20 ? "roll20" : "fvtt";
+    // No readable title means no game identity; the tab id still identifies the sender.
+    return { vtt, tabId: tab.id, title, game: title ? [vtt, host, title].join("|") : "" };
+}
+
+// A destination that names one game accepts turn updates from that game only.
+function wb20TurnOriginAllowed(origin, limit) {
+    if (!origin || !limit || typeof limit !== "object") return true;
+    if ((limit.vtt || "roll20") !== origin.vtt) return true; // the sheet already ignores the other tabletop
+    const id = Number(limit.id) || 0, title = limit.title == null ? null : String(limit.title);
+    if (!id && title === null) return true;
+    return (id !== 0 && id === origin.tabId) || (title !== null && title === origin.title);
+}
+
 function sendMessageToRoll20(request, limit = null, failure = null) {
     const targetRequest = wayBeyond20PrepareRequestForTarget(request, "roll20");
     if (limit) {
@@ -645,6 +669,9 @@ function onMessage(request, sender, sendResponse, recoveryChecked = false) {
         sendResponse({ "success": true });
     } else if (request.action == "waybeyond20-turn-update") {
         if (settings['vtt-tab']?.vtt === 'talespire') {sendResponse({success:true}); return;}
+        const origin = wb20TurnOrigin(sender);
+        if (!wb20TurnOriginAllowed(origin, settings['vtt-tab'])) {sendResponse({success:true, ignored:true}); return;}
+        if (origin) request = {...request, origin: {tabId: origin.tabId, game: origin.game}};
         sendMessageToBeyond(request);
         sendResponse({ "success": true, "request": request });
     } else if (request.action == "waybeyond20-debug-log") {

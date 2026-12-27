@@ -22,8 +22,8 @@ const c = vm.createContext({console,Campaign:{activePage:()=>page,get:()=>JSON.s
     document:{readyState:'complete',getElementById:()=>null},
     sendCustomEvent:(_name,args)=>messages.push(JSON.parse(JSON.stringify(args[0])))});
 for(const name of ['wayBeyond20GetGraphicName','wayBeyond20ReadTokenPosition','wayBeyond20ReadTurnOrderTargets',
-    'wayBeyond20ReadCurrentTurn','wayBeyond20PollCurrentTurn']) vm.runInContext(fn(roll20,name),c);
-vm.runInContext('let wayBeyond20LastTurnOrderKey="";',c);
+    'wayBeyond20WatchTurnOrder','wayBeyond20ReadCurrentTurn','wayBeyond20PollCurrentTurn']) vm.runInContext(fn(roll20,name),c);
+vm.runInContext('let wayBeyond20LastTurnOrderKey=""; let wayBeyond20SeenTurnKey=""; var wayBeyond20TurnOrderWatched=null;',c);
 assert.equal(c.wayBeyond20ReadTokenPosition('hidden'),null);
 const hiddenDiagnostic={};
 c.wayBeyond20ReadTokenPosition('hidden',hiddenDiagnostic);
